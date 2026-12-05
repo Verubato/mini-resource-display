@@ -35,6 +35,14 @@ local SPEC_RUNE_COLOR_INDEX = {
 
 local RUNE_UPDATE_INTERVAL = 0.1
 
+-- At size 1 this draws a 1px outline.
+local PIXEL_BORDER = "Interface\\Buttons\\WHITE8X8"
+
+local BORDER_LEVEL_OFFSET = 10
+
+-- Above a class power box's border, the highest frame in a group.
+local TEXT_FRAME_LEVEL = BORDER_LEVEL_OFFSET + 4
+
 local CAST_EVENTS = {
 	"UNIT_SPELLCAST_START",
 	"UNIT_SPELLCAST_STOP",
@@ -143,14 +151,6 @@ local function EnsureMediaSubscription()
 	LSM.RegisterCallback(addon, "LibSharedMedia_Registered", QueueTextureRefresh)
 	LSM.RegisterCallback(addon, "LibSharedMedia_SetGlobal", QueueTextureRefresh)
 end
-
--- At size 1 this draws a 1px outline.
-local PIXEL_BORDER = "Interface\\Buttons\\WHITE8X8"
-
-local BORDER_LEVEL_OFFSET = 10
-
--- Above a class power box's border, the highest frame in a group.
-local TEXT_FRAME_LEVEL = BORDER_LEVEL_OFFSET + 4
 
 ---An unregistered name draws the pixel line until the media callback restyles it.
 local function GetConfiguredBorder()

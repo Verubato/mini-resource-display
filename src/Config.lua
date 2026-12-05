@@ -9,6 +9,16 @@ local SWATCH_WIDTH = 72
 -- Every bar the display can stack, top to bottom in the order it has always drawn them.
 local BAR_KEYS = { "Health", "Power", "Stagger", "ClassPower" }
 
+local MANA_POSITIONS = { "Below", "Above", "Inside", "Manual" }
+
+local MANA_TEXT_MODES = { "None", "Value", "Percent" }
+
+local MANA_TEXT_LABELS = {
+	None = "None",
+	Value = "Current / max",
+	Percent = "Percentage",
+}
+
 local BAR_LABELS = {
 	Health = "Health",
 	Power = "Power",
@@ -94,6 +104,17 @@ local dbDefaults = {
 	ShowStagger = true,
 	StaggerColor = { 1, 0.98, 0.72 },
 	StaggerHeight = 10,
+
+	-- Off, so turning it on is the only thing that changes a druid's layout.
+	ShapeshiftMana = {
+		Enabled = false,
+		Position = "Below",
+		Text = "None",
+		Height = 6,
+		Gap = 0,
+		FontSize = 10,
+		OffsetY = 0,
+	},
 
 	-- Classic-only; ignored and never shown in the options on retail, where power regen
 	-- is continuous rather than ticked.
@@ -201,6 +222,19 @@ function M:MoveBar(order, key, direction, available)
 	end
 
 	order[from], order[to] = order[to], order[from]
+end
+
+---@param list string[]
+---@param value any
+---@return boolean
+local function Contains(list, value)
+	for _, item in ipairs(list) do
+		if item == value then
+			return true
+		end
+	end
+
+	return false
 end
 
 local function GetTexturesList()
@@ -1114,6 +1148,188 @@ function M:Init()
 	})
 
 	cpSpacingSlider.Slider:SetPoint("LEFT", cpHeightSlider.Slider, "RIGHT", horizontalSpacing, 0)
+
+	if addon:HasShapeshiftMana() then
+		local manaPanel = CreateFrame("Frame")
+		manaPanel.name = "Shapeshift Mana"
+		mini:AddSubCategory(category, manaPanel)
+		panels[#panels + 1] = manaPanel
+
+		local manaHeader = mini:PanelHeader({
+			Parent = manaPanel,
+			Title = "Shapeshift Mana",
+			Description = "Shows your mana as a separate bar while a form uses another power.",
+			Gap = 6,
+			Divider = "Settings",
+		})
+
+		local manaEnabledChk = mini:Checkbox({
+			Parent = manaPanel,
+			LabelText = "Show mana when shapeshifted",
+			Tooltip = "Shows a mana bar beside the power bar while it shows energy, rage, or another power.",
+			GetValue = function()
+				return db.ShapeshiftMana.Enabled
+			end,
+			SetValue = function(value)
+				db.ShapeshiftMana.Enabled = value
+				addon:Reload()
+			end,
+		})
+
+		manaEnabledChk:SetPoint("TOPLEFT", manaHeader.Anchor, "BOTTOMLEFT", 0, -verticalSpacing)
+
+		local manaPositionDivider = mini:Divider({
+			Parent = manaPanel,
+			Text = "Position",
+		})
+
+		manaPositionDivider:SetPoint("TOP", manaEnabledChk, "BOTTOM", 0, -verticalSpacing)
+		manaPositionDivider:SetPoint("LEFT", manaPanel, "LEFT")
+		manaPositionDivider:SetPoint("RIGHT", manaPanel, "RIGHT", -horizontalSpacing, 0)
+
+		local manaPositionDdl = mini:Dropdown({
+			Parent = manaPanel,
+			Width = columnStep * 2,
+			LabelText = "Position",
+			Items = MANA_POSITIONS,
+			GetValue = function()
+				return db.ShapeshiftMana.Position
+			end,
+			SetValue = function(value)
+				if Contains(MANA_POSITIONS, value) then
+					db.ShapeshiftMana.Position = value
+				else
+					db.ShapeshiftMana.Position = dbDefaults.ShapeshiftMana.Position
+				end
+
+				addon:Reload()
+			end,
+		})
+
+		manaPositionDdl.Label:SetPoint("TOPLEFT", manaPositionDivider, "BOTTOMLEFT", 0, -verticalSpacing)
+
+		local manaGapSlider = mini:Slider({
+			Parent = manaPanel,
+			Min = 0,
+			Max = 20,
+			Step = 1,
+			Width = sliderWidth,
+			LabelText = "Gap",
+			Tooltip = "Space between the mana bar and the power bar. Below and Above only.",
+			GetValue = function()
+				return db.ShapeshiftMana.Gap
+			end,
+			SetValue = function(value)
+				db.ShapeshiftMana.Gap = mini:ClampInt(value, 0, 20, dbDefaults.ShapeshiftMana.Gap)
+				addon:Reload()
+			end,
+		})
+
+		manaGapSlider.Slider:SetPoint("TOPLEFT", manaPositionDdl.Label, "BOTTOMLEFT", 0, -verticalSpacing * 4)
+
+		local manaOffsetSlider = mini:Slider({
+			Parent = manaPanel,
+			Min = -200,
+			Max = 200,
+			Step = 1,
+			Width = sliderWidth,
+			LabelText = "Manual Vertical Offset",
+			Tooltip = "+ up, - down. 0 sits directly below the power bar. Manual only.",
+			GetValue = function()
+				return db.ShapeshiftMana.OffsetY
+			end,
+			SetValue = function(value)
+				db.ShapeshiftMana.OffsetY = mini:ClampInt(value, -200, 200, dbDefaults.ShapeshiftMana.OffsetY)
+				addon:Reload()
+			end,
+		})
+
+		manaOffsetSlider.Slider:SetPoint("LEFT", manaGapSlider.Slider, "RIGHT", horizontalSpacing, 0)
+
+		local manaTextDivider = mini:Divider({
+			Parent = manaPanel,
+			Text = "Text",
+		})
+
+		manaTextDivider:SetPoint("TOP", manaGapSlider.Slider, "BOTTOM", 0, -verticalSpacing)
+		manaTextDivider:SetPoint("LEFT", manaPanel, "LEFT")
+		manaTextDivider:SetPoint("RIGHT", manaPanel, "RIGHT", -horizontalSpacing, 0)
+
+		local manaTextDdl = mini:Dropdown({
+			Parent = manaPanel,
+			Width = columnStep * 2,
+			LabelText = "Mana Bar Text",
+			Items = MANA_TEXT_MODES,
+			GetValue = function()
+				return db.ShapeshiftMana.Text
+			end,
+			SetValue = function(value)
+				if Contains(MANA_TEXT_MODES, value) then
+					db.ShapeshiftMana.Text = value
+				else
+					db.ShapeshiftMana.Text = dbDefaults.ShapeshiftMana.Text
+				end
+
+				addon:Reload()
+			end,
+			GetText = function(value)
+				return MANA_TEXT_LABELS[value] or tostring(value)
+			end,
+		})
+
+		manaTextDdl.Label:SetPoint("TOPLEFT", manaTextDivider, "BOTTOMLEFT", 0, -verticalSpacing)
+
+		local manaTextSizeSlider = mini:Slider({
+			Parent = manaPanel,
+			Min = 8,
+			Max = 24,
+			Step = 1,
+			Width = sliderWidth,
+			LabelText = "Mana Text Size",
+			GetValue = function()
+				return db.ShapeshiftMana.FontSize
+			end,
+			SetValue = function(value)
+				db.ShapeshiftMana.FontSize = mini:ClampInt(value, 8, 24, dbDefaults.ShapeshiftMana.FontSize)
+				addon:Reload()
+			end,
+		})
+
+		manaTextSizeSlider.Slider:SetPoint("TOPLEFT", manaTextDdl.Label, "BOTTOMLEFT", 0, -verticalSpacing * 4)
+
+		local manaSizeDivider = mini:Divider({
+			Parent = manaPanel,
+			Text = "Size",
+		})
+
+		manaSizeDivider:SetPoint("TOP", manaTextSizeSlider.Slider, "BOTTOM", 0, -verticalSpacing)
+		manaSizeDivider:SetPoint("LEFT", manaPanel, "LEFT")
+		manaSizeDivider:SetPoint("RIGHT", manaPanel, "RIGHT", -horizontalSpacing, 0)
+
+		local manaHeightSlider = mini:Slider({
+			Parent = manaPanel,
+			Min = 2,
+			Max = 30,
+			Step = 1,
+			Width = sliderWidth,
+			LabelText = "Height",
+			Tooltip = "Inside the power bar it is never taller than the power bar.",
+			GetValue = function()
+				return db.ShapeshiftMana.Height
+			end,
+			SetValue = function(value)
+				db.ShapeshiftMana.Height = mini:ClampInt(value, 2, 30, dbDefaults.ShapeshiftMana.Height)
+				addon:Reload()
+			end,
+		})
+
+		manaHeightSlider.Slider:SetPoint("TOPLEFT", manaSizeDivider, "BOTTOMLEFT", 0, -verticalSpacing * 3)
+
+		manaPanel:HookScript("OnShow", function()
+			manaPositionDdl:MiniRefresh()
+			manaTextDdl:MiniRefresh()
+		end)
+	end
 
 	-- Power Tick subcategory. Classic only - retail regen is continuous rather than ticked,
 	-- so there is nothing to point at and the panel isn't created there at all.

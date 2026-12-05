@@ -45,6 +45,8 @@ local CAST_EVENTS = {
 
 local BREWMASTER_SPEC_ID = 268
 
+local MANA = (Enum and Enum.PowerType and Enum.PowerType.Mana) or 0
+
 -- Enum.PowerType field names, as UNIT_POWER_UPDATE/FREQUENT's own powerToken argument spells them.
 local POWER_TOKEN_BY_FIELD = {
 	ComboPoints = "COMBO_POINTS",
@@ -323,6 +325,24 @@ function addon:HasStagger()
 	return UnitStagger ~= nil and select(2, UnitClass("player")) == "MONK"
 end
 
+---Class is fixed for the session, so this is checked once at setup.
+---@return boolean
+function addon:HasShapeshiftMana()
+	return select(2, UnitClass("player")) == "DRUID"
+end
+
+---An unknown saved value falls back to the default rather than hiding the bar.
+---@return string
+local function GetShapeshiftManaPosition()
+	local position = db.ShapeshiftMana.Position
+
+	if position == "Above" or position == "Inside" or position == "Manual" then
+		return position
+	end
+
+	return "Below"
+end
+
 local function IsBrewmaster()
 	local _, classToken = UnitClass("player")
 
@@ -406,6 +426,27 @@ local function FormatStaggerText(stagger, maxHealth)
 
 	local amount = db.HideTextSuffix and stagger or AbbreviateNumbers(stagger)
 	return string.format("%s", amount)
+end
+
+---The client's own percent API takes a secret power, so only old clients without it do the sum.
+local function FormatPowerPercent(unit, powerType, power, max)
+	local pct = 0
+
+	if type(UnitPowerPercent) == "function" then
+		pct = UnitPowerPercent(unit, powerType, true, (CurveConstants and CurveConstants.ScaleTo100))
+	elseif max > 0 then
+		pct = math.floor((power / max) * 100 + 0.5)
+	end
+
+	local fmt = db.HideTextSuffix and "%d" or "%d%%"
+	return string.format(fmt, pct)
+end
+
+local function FormatPowerValue(power, max)
+	local format = db.PowerTextFormat or "%s/%s"
+	local current = db.HideTextSuffix and power or AbbreviateNumbers(power)
+	local maximum = db.HideTextSuffix and max or AbbreviateNumbers(max)
+	return string.format(format, current, maximum)
 end
 
 -- Independent of ShowPower, so a player can hide the power bar and keep the pips.
@@ -552,30 +593,14 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		local showClassPower = self.hasPower and ResolveClassPower() ~= nil
 		local cpHeight = db.ClassPower.Height or 10
 
-		local rows = 0
-		local rowHeight = 0
-		if showHealth then rows = rows + 1; rowHeight = rowHeight + h end
-		if showPower then rows = rows + 1; rowHeight = rowHeight + h end
-		if showStagger then rows = rows + 1; rowHeight = rowHeight + staggerHeight end
-		if showClassPower then rows = rows + 1; rowHeight = rowHeight + cpHeight end
+		local showMana = self:IsShapeshiftManaShown()
+		local manaPosition = self.shapeshiftManaBar and GetShapeshiftManaPosition()
+		local manaHeight = mini:ClampInt(db.ShapeshiftMana.Height, 2, 30, 6)
+		local manaGap = mini:ClampInt(db.ShapeshiftMana.Gap, 0, 20, 0) + GetBorderGapExtra()
+		local manaIsRow = manaPosition == "Above" or manaPosition == "Below"
 
-		-- Event handlers call this after a fade-out, so showing the container here would undo the fade.
-		self.rowsEmpty = rows == 0
-
-		if rows > 0 then
-			local totalHeight = rowHeight + ((rows - 1) * gap) + pad * 2
-			self.container:SetSize(w + pad * 2, totalHeight)
-			self.layoutHeight = totalHeight
-
-			-- 2.9.0 had no stagger row, so a position centred then has to convert without it.
-			local legacyRows = rows - (showStagger and 1 or 0)
-
-			if legacyRows > 0 then
-				local legacyRowHeight = rowHeight - (showStagger and staggerHeight or 0)
-				self.legacyLayoutHeight = legacyRowHeight + ((legacyRows - 1) * baseGap) + pad * 2
-			else
-				self.legacyLayoutHeight = totalHeight
-			end
+		if manaPosition == "Inside" then
+			manaHeight = math.min(manaHeight, h)
 		end
 
 		local barRows = {
@@ -583,6 +608,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			{ Key = "Power", Frame = self.powerBar, Height = h, Shown = showPower },
 			{ Key = "Stagger", Frame = self.staggerBar, Height = staggerHeight, Shown = showStagger },
 			{ Key = "ClassPower", Frame = self.classPowerRow, Height = cpHeight, Shown = showClassPower },
+			{ Key = "ShapeshiftMana", Frame = self.shapeshiftManaBar, Height = manaHeight, Shown = showMana },
 		}
 		local rowByKey = {}
 
@@ -595,22 +621,83 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			end
 		end
 
-		local previous
+		-- Each row carries the space above it, since the mana row keeps its own gap to the power bar.
+		local ordered = {}
+
+		local function Append(row, rowGap)
+			row.Gap = #ordered > 0 and rowGap or 0
+			ordered[#ordered + 1] = row
+		end
 
 		for _, key in ipairs(db.BarOrder) do
 			local row = rowByKey[key]
 
 			if row and row.Shown then
-				if previous then
-					row.Frame:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -gap)
-					row.Frame:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -gap)
-				else
-					row.Frame:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
-					row.Frame:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
-				end
+				local manaRow = key == "Power" and showMana and manaIsRow and rowByKey.ShapeshiftMana
 
-				previous = row.Frame
+				if manaRow and manaPosition == "Above" then
+					Append(manaRow, gap)
+					Append(row, manaGap)
+				else
+					Append(row, gap)
+
+					if manaRow then
+						Append(manaRow, manaGap)
+					end
+				end
 			end
+		end
+
+		-- Event handlers call this after a fade-out, so showing the container here would undo the fade.
+		self.rowsEmpty = #ordered == 0
+
+		if #ordered > 0 then
+			local totalHeight = pad * 2
+			local legacyRowHeight = 0
+			local legacyRows = 0
+
+			for _, row in ipairs(ordered) do
+				totalHeight = totalHeight + row.Gap + row.Height
+
+				-- 2.9.0 had neither of these rows, so a position centred then has to convert without them.
+				if row.Key ~= "Stagger" and row.Key ~= "ShapeshiftMana" then
+					legacyRows = legacyRows + 1
+					legacyRowHeight = legacyRowHeight + row.Height
+				end
+			end
+
+			self.container:SetSize(w + pad * 2, totalHeight)
+			self.layoutHeight = totalHeight
+
+			if legacyRows > 0 then
+				self.legacyLayoutHeight = legacyRowHeight + ((legacyRows - 1) * baseGap) + pad * 2
+			else
+				self.legacyLayoutHeight = totalHeight
+			end
+		end
+
+		local previous
+
+		for _, row in ipairs(ordered) do
+			if previous then
+				row.Frame:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -row.Gap)
+				row.Frame:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -row.Gap)
+			else
+				row.Frame:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
+				row.Frame:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
+			end
+
+			previous = row.Frame
+		end
+
+		-- Neither position is a row, so a Manual bar may overlap the rows below the power bar.
+		if showMana and manaPosition == "Inside" then
+			self.shapeshiftManaBar:SetPoint("BOTTOMLEFT", self.powerBar, "BOTTOMLEFT", 0, 0)
+			self.shapeshiftManaBar:SetPoint("BOTTOMRIGHT", self.powerBar, "BOTTOMRIGHT", 0, 0)
+		elseif showMana and manaPosition == "Manual" then
+			local offsetY = mini:ClampInt(db.ShapeshiftMana.OffsetY, -200, 200, 0)
+			self.shapeshiftManaBar:SetPoint("TOPLEFT", self.powerBar, "BOTTOMLEFT", 0, offsetY)
+			self.shapeshiftManaBar:SetPoint("TOPRIGHT", self.powerBar, "BOTTOMRIGHT", 0, offsetY)
 		end
 
 		if db.ShowText then
@@ -623,23 +710,21 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			if self.staggerText then self.staggerText:Hide() end
 		end
 
-		if db.FontShadow then
-			self.healthText:SetShadowOffset(1, -1)
-			self.healthText:SetShadowColor(0, 0, 0, 1)
+		-- Its own text setting, so it ignores Show text.
+		if self.shapeshiftManaText then
+			local mode = db.ShapeshiftMana.Text
+			self.shapeshiftManaText:SetShown(showMana and (mode == "Value" or mode == "Percent"))
+		end
 
-			if self.powerText then
-				self.powerText:SetShadowOffset(1, -1)
-				self.powerText:SetShadowColor(0, 0, 0, 1)
-			end
+		local texts = { self.healthText, self.powerText, self.staggerText, self.shapeshiftManaText }
 
-			if self.staggerText then
-				self.staggerText:SetShadowOffset(1, -1)
-				self.staggerText:SetShadowColor(0, 0, 0, 1)
+		for _, text in pairs(texts) do
+			if db.FontShadow then
+				text:SetShadowOffset(1, -1)
+				text:SetShadowColor(0, 0, 0, 1)
+			else
+				text:SetShadowOffset(0, 0)
 			end
-		else
-			self.healthText:SetShadowOffset(0, 0)
-			if self.powerText then self.powerText:SetShadowOffset(0, 0) end
-			if self.staggerText then self.staggerText:SetShadowOffset(0, 0) end
 		end
 
 		self:UpdateTickerVisibility()
@@ -768,6 +853,51 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 	end
 
+	-- Inside and Manual hang from the power bar, so the mana bar hides along with it.
+	function group:IsShapeshiftManaShown()
+		if not self.shapeshiftManaBar or not db.ShapeshiftMana.Enabled or db.ShowPower == false then
+			return false
+		end
+
+		local _, token = UnitPowerType(self.unit)
+
+		return token ~= nil and token ~= "MANA"
+	end
+
+	function group:UpdateShapeshiftMana()
+		if not self:IsShapeshiftManaShown() then
+			return
+		end
+
+		local mana = UnitPower(self.unit, MANA) or 0
+		local max = UnitPowerMax(self.unit, MANA) or 0
+
+		self.shapeshiftManaBar:SetMinMaxValues(0, max)
+		self.shapeshiftManaBar:SetValue(mana, smoothing)
+
+		local mode = db.ShapeshiftMana.Text
+
+		if mode == "Value" then
+			self.shapeshiftManaText:SetText(FormatPowerValue(mana, max))
+		elseif mode == "Percent" then
+			self.shapeshiftManaText:SetText(FormatPowerPercent(self.unit, MANA, mana, max))
+		end
+	end
+
+	function group:UpdateShapeshiftManaColor()
+		if not self.shapeshiftManaBar then
+			return
+		end
+
+		local color = PowerBarColor and PowerBarColor["MANA"]
+
+		if color and color.r and color.g and color.b then
+			SetBarColor(self.shapeshiftManaBar, color.r, color.g, color.b)
+		else
+			SetBarColor(self.shapeshiftManaBar, 0, 0, 1)
+		end
+	end
+
 	function group:UpdatePowerCost()
 		local bar = self.powerCostBar
 
@@ -822,21 +952,9 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 		if db.ShowText and self.powerText then
 			if db.UsePercent then
-				local pct = 0
-				if type(UnitPowerPercent) == "function" then
-					pct = UnitPowerPercent(self.unit, powerType, true, (CurveConstants and CurveConstants.ScaleTo100))
-				else
-					if max > 0 then
-						pct = math.floor((power / max) * 100 + 0.5)
-					end
-				end
-				local fmt = db.HideTextSuffix and "%d" or "%d%%"
-				self.powerText:SetText(string.format(fmt, pct))
+				self.powerText:SetText(FormatPowerPercent(self.unit, powerType, power, max))
 			else
-				local format = db.PowerTextFormat or "%s/%s"
-				local current = db.HideTextSuffix and power or AbbreviateNumbers(power)
-				local maximum = db.HideTextSuffix and max or AbbreviateNumbers(max)
-				self.powerText:SetText(string.format(format, current, maximum))
+				self.powerText:SetText(FormatPowerValue(power, max))
 			end
 		end
 
@@ -1071,8 +1189,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		-- the marker draws over the fill but stays under the text frame.
 		self.tickFrame = CreateFrame("Frame", nil, self.powerBar)
 		self.tickFrame:SetAllPoints(self.powerBar)
-		-- Above the power cost overlay, which sits one level over the bar.
-		self.tickFrame:SetFrameLevel((self.powerBar:GetFrameLevel() or 0) + 2)
+		-- Above the cost overlay and the shapeshift mana bar, which sit one and two levels over the bar.
+		self.tickFrame:SetFrameLevel((self.powerBar:GetFrameLevel() or 0) + 3)
 		self.tickFrame:Hide()
 
 		-- Deliberately a flat, fully opaque block with no edging. The marker sweeps across both
@@ -1213,6 +1331,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 
 		self:UpdatePowerCostColor()
+		self:UpdateShapeshiftManaColor()
 
 		if self.staggerBar then
 			local sc = db.StaggerColor
@@ -1305,6 +1424,28 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			end
 		end
 
+		if self.shapeshiftManaBar then
+			self.shapeshiftManaBar:SetStatusBarTexture(texture)
+			local manaTexture = self.shapeshiftManaBar:GetStatusBarTexture()
+
+			if manaTexture == nil then
+				self.shapeshiftManaBar:SetStatusBarTexture(fallbackTexture)
+				manaTexture = self.shapeshiftManaBar:GetStatusBarTexture()
+			end
+
+			if manaTexture then
+				manaTexture:SetHorizTile(false)
+				manaTexture:SetVertTile(false)
+			end
+
+			if texture and self.shapeshiftManaBar.Background then
+				self.shapeshiftManaBar.Background:SetTexture(texture)
+			end
+
+			-- A new texture drops the bar's colour, and UpdateColors runs before the first one.
+			self:UpdateShapeshiftManaColor()
+		end
+
 		if texture and self.regularAbsorbBar and self.regularAbsorbBar.Background then
 			self.regularAbsorbBar.Background:SetTexture(texture)
 		end
@@ -1349,6 +1490,11 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 		if self.staggerText then
 			self.staggerText:SetFont(db.Font or "Fonts\\FRIZQT__.TTF", db.FontSize or 11, db.FontFlags or "OUTLINE")
+		end
+
+		if self.shapeshiftManaText then
+			local size = mini:ClampInt(db.ShapeshiftMana.FontSize, 8, 24, 10)
+			self.shapeshiftManaText:SetFont(db.Font or "Fonts\\FRIZQT__.TTF", size, db.FontFlags or "OUTLINE")
 		end
 	end
 
@@ -1455,6 +1601,12 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			self.staggerBar.Background = CreateBackground(self.staggerBar)
 		end
 
+		-- Tests find the power bar as the last StatusBar on the container, so this goes before it.
+		if self.unit == "player" and addon:HasShapeshiftMana() then
+			self.shapeshiftManaBar = CreateFrame("StatusBar", nil, self.container)
+			self.shapeshiftManaBar.Background = CreateBackground(self.shapeshiftManaBar)
+		end
+
 		if self.hasPower then
 			self.powerBar = CreateFrame("StatusBar", nil, self.container)
 			self.powerBar.Background = CreateBackground(self.powerBar)
@@ -1497,6 +1649,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		if self.powerBar then self.powerBar:SetFrameLevel(baseLevel + 1) end
 		if self.powerCostBar then self.powerCostBar:SetFrameLevel(baseLevel + 2) end
 		if self.staggerBar then self.staggerBar:SetFrameLevel(baseLevel + 1) end
+		-- Inside draws over the power bar and its cost overlay, and its border stays under the text.
+		if self.shapeshiftManaBar then self.shapeshiftManaBar:SetFrameLevel(baseLevel + 3) end
 		if self.powerBar and addon.PowerTick:IsSupported() then self:CreateTicker() end
 		self.incomingHealBar:SetFrameLevel(baseLevel + 1)
 		if self.absorbZoneBgFrame then self.absorbZoneBgFrame:SetFrameLevel(baseLevel + 1) end
@@ -1507,6 +1661,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		CreateBorder(self.healthBar)
 		if self.powerBar then CreateBorder(self.powerBar) end
 		if self.staggerBar then CreateBorder(self.staggerBar) end
+		if self.shapeshiftManaBar then CreateBorder(self.shapeshiftManaBar) end
 
 		-- Text frame sits above the bars and their borders
 		local textFrame = CreateFrame("Frame", nil, self.container)
@@ -1525,6 +1680,11 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			self.staggerText:SetPoint("CENTER", self.staggerBar, "CENTER", 0, 0)
 		end
 
+		if self.shapeshiftManaBar then
+			self.shapeshiftManaText = textFrame:CreateFontString(nil, "OVERLAY")
+			self.shapeshiftManaText:SetPoint("CENTER", self.shapeshiftManaBar, "CENTER", 0, 0)
+		end
+
 		self:UpdateFonts()
 	end
 
@@ -1537,6 +1697,10 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 		if self.staggerBar then
 			ApplyBorder(self.staggerBar)
+		end
+
+		if self.shapeshiftManaBar then
+			ApplyBorder(self.shapeshiftManaBar)
 		end
 
 		if self.classPowerBoxes then
@@ -1559,6 +1723,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		self:UpdateHealth()
 		self:UpdateAbsorb()
 		self:UpdatePower()
+		self:UpdateShapeshiftMana()
 		self:UpdateClassPower()
 		self:UpdateTextures()
 		self:UpdateBorders()
@@ -1588,6 +1753,7 @@ local function OnEvent(_, event, arg1, arg2, arg3)
 		playerGroup:UpdateAbsorb()
 		playerGroup:UpdatePower()
 		playerGroup:UpdateSizes()
+		playerGroup:UpdateShapeshiftMana()
 		playerGroup:UpdateClassPower()
 		playerGroup:UpdateVisibility()
 		petGroup:UpdateVisibility()
@@ -1630,6 +1796,10 @@ local function OnEvent(_, event, arg1, arg2, arg3)
 		if arg1 == "player" then
 			playerGroup:UpdatePower()
 
+			if arg2 == "MANA" then
+				playerGroup:UpdateShapeshiftMana()
+			end
+
 			if db.ClassPower.Enabled and arg2 == POWER_TOKEN_BY_FIELD[playerGroup.classPowerToken] then
 				playerGroup:UpdateClassPower()
 			end
@@ -1641,6 +1811,7 @@ local function OnEvent(_, event, arg1, arg2, arg3)
 		if arg1 == "player" then
 			playerGroup:UpdatePower()
 			playerGroup:UpdateSizes()
+			playerGroup:UpdateShapeshiftMana()
 			playerGroup:UpdateVisibility()
 			playerGroup:UpdateClassPower()
 		end
@@ -1650,6 +1821,7 @@ local function OnEvent(_, event, arg1, arg2, arg3)
 	if event == "UNIT_MAXPOWER" then
 		if arg1 == "player" then
 			playerGroup:UpdateSizes()
+			playerGroup:UpdateShapeshiftMana()
 			playerGroup:UpdateVisibility()
 			playerGroup:UpdateClassPower()
 		end

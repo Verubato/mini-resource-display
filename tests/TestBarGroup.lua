@@ -1538,3 +1538,459 @@ fw.describe("Border gaps between rows", function()
 		fw.eq(MiniResourceDisplayDB.Y, -140 + DEFAULT_HEIGHT / 2, "converted with the old height")
 	end)
 end)
+
+---For a druid the mana bar is made just before the power bar, so it is the second-to-last
+---StatusBar on the container.
+---@return table?
+local function FindShapeshiftManaBar()
+	local container = FindContainer()
+	local bars = {}
+
+	for _, frame in ipairs(WowMock.Frames) do
+		if frame:GetObjectType() == "StatusBar" and frame:GetParent() == container then
+			bars[#bars + 1] = frame
+		end
+	end
+
+	return bars[#bars - 1]
+end
+
+---A druid has no stagger text, so the mana text is the third font string centred on a bar.
+---@param container table? defaults to the player's container
+---@return table?
+local function FindShapeshiftManaText(container)
+	local bar, text = FindStaggerBar(container)
+
+	return bar and text
+end
+
+---The shown row stacked directly under the anchor.
+---@return table?
+local function FindRowUnder(anchor)
+	for _, frame in ipairs(WowMock.Frames) do
+		if frame:GetParent() == FindContainer() and frame:IsShown() then
+			local point, relativeTo, relativePoint = frame:GetPoint(1)
+
+			if relativeTo == anchor and point == "TOPLEFT" and relativePoint == "BOTTOMLEFT" then
+				return frame
+			end
+		end
+	end
+end
+
+fw.describe("Shapeshift mana", function()
+	local MANA_VALUE = 80
+	local MANA_MAX = 200
+	local mana = MANA_VALUE
+
+	---Combo points read 3 of 5, so cat form adds that row.
+	---@param saved table? saved variables before login
+	---@param stage function? runs after load and before login
+	local function Login(saved, stage)
+		_G.MiniResourceDisplayDB = saved
+		mana = MANA_VALUE
+
+		local context = harness.Load("MiniResourceDisplay", { class = "DRUID" })
+		local manaType = _G.Enum.PowerType.Mana
+
+		_G.UnitPower = function(_, powerType)
+			return powerType == manaType and mana or 3
+		end
+		_G.UnitPowerMax = function(_, powerType)
+			return powerType == manaType and MANA_MAX or 5
+		end
+		_G.UnitPowerType = function()
+			return 0, "MANA"
+		end
+
+		if stage then stage() end
+
+		harness.Login(context)
+
+		return context
+	end
+
+	local function CatForm()
+		_G.UnitPowerType = function()
+			return 3, "ENERGY"
+		end
+		WowMock.FireEvent("UNIT_DISPLAYPOWER", "player")
+	end
+
+	local function CasterForm()
+		_G.UnitPowerType = function()
+			return 0, "MANA"
+		end
+		WowMock.FireEvent("UNIT_DISPLAYPOWER", "player")
+	end
+
+	local function Anchor(frame)
+		local point, relativeTo, relativePoint, x, y = frame:GetPoint(1)
+
+		return point, relativeTo, relativePoint, x, y
+	end
+
+	fw.it("is off by default, so cat form only adds the class power row", function()
+		Login(nil)
+
+		local db = _G.MiniResourceDisplayDB
+		local height = FindContainer():GetHeight()
+
+		fw.eq(db.ShapeshiftMana.Enabled, false, "default")
+
+		CatForm()
+
+		fw.falsy(FindShapeshiftManaBar():IsShown(), "hidden")
+		fw.eq(FindContainer():GetHeight(), height + db.ClassPower.Height, "grew by the class power row alone")
+	end)
+
+	fw.it("hangs below the power bar in cat form and grows the display downward", function()
+		Login({ ShapeshiftMana = { Enabled = true, Gap = 3 } })
+
+		local db = _G.MiniResourceDisplayDB
+		local container = FindContainer()
+		local top = TopEdge(container)
+		local height = container:GetHeight()
+
+		fw.falsy(FindShapeshiftManaBar():IsShown(), "hidden in a mana form")
+
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local point, relativeTo, relativePoint, x, y = Anchor(bar)
+
+		fw.truthy(bar:IsShown(), "shown")
+		fw.eq(point, "TOPLEFT", "point")
+		fw.truthy(relativeTo == FindPowerBar(), "anchored to the power bar")
+		fw.eq(relativePoint, "BOTTOMLEFT", "below it")
+		fw.eq(x, 0, "x")
+		fw.eq(y, -3, "its own gap down")
+		fw.eq(bar:GetHeight(), 6, "default height")
+		fw.not_nil(FindRowUnder(bar), "the class power row hangs from the mana bar")
+		fw.eq(container:GetHeight(), height + 6 + 3 + db.ClassPower.Height, "grew by both rows")
+		fw.eq(TopEdge(container), top, "top edge did not move")
+
+		CasterForm()
+
+		fw.falsy(bar:IsShown(), "hidden again")
+		fw.eq(container:GetHeight(), height, "shrank back")
+		fw.eq(TopEdge(container), top, "top edge still did not move")
+	end)
+
+	fw.it("sits above the power bar with its own gap between them", function()
+		Login({ ShapeshiftMana = { Enabled = true, Position = "Above", Gap = 4 }, Gap = 1 })
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local _, manaAnchor, _, _, manaY = Anchor(bar)
+		local _, powerAnchor, powerPoint, _, powerY = Anchor(FindPowerBar())
+
+		fw.truthy(manaAnchor == FindHealthBar(), "mana under health")
+		fw.eq(manaY, -1, "the normal gap above it")
+		fw.truthy(powerAnchor == bar, "power under mana")
+		fw.eq(powerPoint, "BOTTOMLEFT", "below it")
+		fw.eq(powerY, -4, "its own gap down")
+	end)
+
+	fw.it("adds the border's extra room to its gap, as between other rows", function()
+		Login({ ShapeshiftMana = { Enabled = true }, BorderSize = 5 })
+		CatForm()
+
+		local _, _, _, _, y = Anchor(FindShapeshiftManaBar())
+
+		fw.eq(y, -8, "gap widened for the borders")
+	end)
+
+	fw.it("lays over the bottom of the power bar inside it, without changing the height", function()
+		Login({ ShapeshiftMana = { Enabled = true, Position = "Inside", Height = 30 } })
+
+		local db = _G.MiniResourceDisplayDB
+
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local point, relativeTo, relativePoint, x, y = bar:GetPoint(1)
+		local lastPoint, lastRelativeTo, lastRelativePoint = bar:GetPoint(2)
+
+		fw.truthy(bar:IsShown(), "shown")
+		fw.eq(point, "BOTTOMLEFT", "first point")
+		fw.truthy(relativeTo == FindPowerBar(), "on the power bar")
+		fw.eq(relativePoint, "BOTTOMLEFT", "its bottom left")
+		fw.eq(x, 0, "x")
+		fw.eq(y, 0, "y")
+		fw.eq(lastPoint, "BOTTOMRIGHT", "second point")
+		fw.truthy(lastRelativeTo == FindPowerBar(), "second point on the power bar")
+		fw.eq(lastRelativePoint, "BOTTOMRIGHT", "its bottom right")
+		fw.eq(bar:GetHeight(), db.Height, "no taller than the power bar")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT + db.ClassPower.Height, "no room made for it")
+		fw.truthy(FindRowUnder(FindPowerBar()) ~= bar, "the class power row still hangs from the power bar")
+	end)
+
+	fw.it("draws over the power bar and under the text", function()
+		Login({ ShapeshiftMana = { Enabled = true, Position = "Inside", Text = "Value" } })
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local text = FindShapeshiftManaText()
+
+		fw.truthy(bar:GetFrameLevel() > FindPowerBar():GetFrameLevel() + 1, "above the power bar and its cost overlay")
+		fw.truthy(text:GetParent():GetFrameLevel() > bar.Border:GetFrameLevel(), "text above its border")
+	end)
+
+	fw.it("keeps the Classic power tick above the mana bar and under the borders", function()
+		Login({ ShapeshiftMana = { Enabled = true, Position = "Inside" } }, function()
+			_G.WOW_PROJECT_ID = _G.WOW_PROJECT_CLASSIC
+		end)
+		CatForm()
+
+		local power = FindPowerBar()
+		local tick
+
+		for _, frame in ipairs(WowMock.Frames) do
+			if frame:GetObjectType() == "Frame" and frame:GetParent() == power and frame ~= power.Border then
+				tick = frame
+			end
+		end
+
+		local level = tick and tick:GetFrameLevel()
+
+		fw.not_nil(tick, "tick frame")
+		fw.truthy(level > FindShapeshiftManaBar():GetFrameLevel(), "above the mana bar")
+		fw.truthy(level < power.Border:GetFrameLevel(), "under the power border")
+		fw.truthy(level < FindShapeshiftManaBar().Border:GetFrameLevel(), "under the mana border")
+	end)
+
+	fw.it("takes the top row above the power bar when Power is first", function()
+		Login({
+			ShapeshiftMana = { Enabled = true, Position = "Above", Gap = 4 },
+			BarOrder = { "Power", "Health", "Stagger", "ClassPower" },
+			Gap = 1,
+		})
+		CatForm()
+
+		local db = _G.MiniResourceDisplayDB
+		local bar = FindShapeshiftManaBar()
+		local point, relativeTo, relativePoint, x, y = Anchor(bar)
+		local _, powerAnchor, powerPoint, _, powerY = Anchor(FindPowerBar())
+
+		fw.eq(point, "TOPLEFT", "point")
+		fw.truthy(relativeTo == FindContainer(), "on the container")
+		fw.eq(relativePoint, "TOPLEFT", "at the top")
+		fw.eq(x, db.Padding, "inset by the padding")
+		fw.eq(y, -db.Padding, "no gap above the first row")
+		fw.truthy(powerAnchor == bar, "power under mana")
+		fw.eq(powerPoint, "BOTTOMLEFT", "below it")
+		fw.eq(powerY, -4, "the mana gap down")
+
+		-- Mana, its gap, power, then health and class power one normal gap apart, and the padding.
+		local expected = 6 + 4 + db.Height + 1 + db.Height + 1 + db.ClassPower.Height + db.Padding * 2
+		fw.eq(FindContainer():GetHeight(), expected, "no gap counted above the first row")
+	end)
+
+	fw.it("hangs from the power bar at the manual offset, without changing the height", function()
+		Login({ ShapeshiftMana = { Enabled = true, Position = "Manual", OffsetY = 12 } })
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local point, relativeTo, relativePoint, x, y = bar:GetPoint(1)
+
+		fw.truthy(bar:IsShown(), "shown")
+		fw.eq(point, "TOPLEFT", "point")
+		fw.truthy(relativeTo == FindPowerBar(), "on the power bar")
+		fw.eq(relativePoint, "BOTTOMLEFT", "from its bottom edge")
+		fw.eq(x, 0, "x")
+		fw.eq(y, 12, "offset up")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT + _G.MiniResourceDisplayDB.ClassPower.Height, "no room made for it")
+	end)
+
+	fw.it("follows the power bar when the order puts it first or last", function()
+		local context = Login({ ShapeshiftMana = { Enabled = true }, BarOrder = { "Power", "Health", "Stagger", "ClassPower" } })
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local _, relativeTo = Anchor(bar)
+		local _, healthAnchor = Anchor(FindHealthBar())
+
+		fw.truthy(relativeTo == FindPowerBar(), "under the power bar at the top")
+		fw.truthy(healthAnchor == bar, "health under the mana bar")
+
+		_G.MiniResourceDisplayDB.BarOrder = { "Health", "ClassPower", "Stagger", "Power" }
+		context.Addon:Reload()
+
+		_, relativeTo = Anchor(bar)
+		fw.truthy(relativeTo == FindPowerBar(), "under the power bar at the bottom")
+		fw.is_nil(FindRowUnder(bar), "nothing under it")
+	end)
+
+	fw.it("hides with the power bar", function()
+		local context = Login({ ShapeshiftMana = { Enabled = true } })
+		CatForm()
+
+		local db = _G.MiniResourceDisplayDB
+		db.ShowPower = false
+		context.Addon:Reload()
+
+		fw.falsy(FindShapeshiftManaBar():IsShown(), "hidden")
+		fw.eq(FindContainer():GetHeight(), 15 + db.ClassPower.Height + 2 * 2, "no room made for it")
+	end)
+
+	fw.it("is never made for another class, or for the pet bar", function()
+		_G.MiniResourceDisplayDB = { ShapeshiftMana = { Enabled = true, Text = "Value" }, ShowPetBar = true }
+
+		local context = harness.Load("MiniResourceDisplay", { class = "WARRIOR" })
+		_G.UnitPowerType = function()
+			return 1, "RAGE"
+		end
+		harness.Login(context)
+
+		fw.falsy(context.Addon:HasShapeshiftMana(), "not a druid")
+		fw.is_nil(FindShapeshiftManaText(), "no mana bar for a warrior")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT, "no room made for one")
+
+		Login({ ShapeshiftMana = { Enabled = true, Text = "Value" }, ShowPetBar = true })
+		CatForm()
+
+		fw.is_nil(FindShapeshiftManaText(_G["MiniResourceDisplayPetFrame"]), "none on the pet bar")
+	end)
+
+	fw.it("follows a mana change while the power bar shows energy", function()
+		Login({ ShapeshiftMana = { Enabled = true } })
+		CatForm()
+
+		local bar = FindShapeshiftManaBar()
+		local min, max = bar:GetMinMaxValues()
+
+		fw.eq(bar:GetValue(), MANA_VALUE, "mana")
+		fw.eq(min, 0, "starts at zero")
+		fw.eq(max, MANA_MAX, "ranged on max mana")
+
+		mana = 60
+		WowMock.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+
+		fw.eq(bar:GetValue(), 60, "new mana")
+	end)
+
+	fw.it("shows no text, the value, or a percentage as chosen", function()
+		local context = Login({ ShapeshiftMana = { Enabled = true } })
+		CatForm()
+
+		local db = _G.MiniResourceDisplayDB
+		local text = FindShapeshiftManaText()
+
+		fw.falsy(text:IsShown(), "None by default")
+
+		db.ShapeshiftMana.Text = "Value"
+		db.ShowText = false
+		context.Addon:Reload()
+
+		fw.truthy(text:IsShown(), "shown even with Show text off")
+		fw.eq(text:GetText(), "80/200", "current and max")
+
+		local manaType = _G.Enum.PowerType.Mana
+		_G.UnitPowerPercent = function(_, powerType)
+			return powerType == manaType and 40 or 0
+		end
+
+		db.ShapeshiftMana.Text = "Percent"
+		context.Addon:Reload()
+
+		fw.eq(text:GetText(), "40%", "the client's mana percent")
+	end)
+
+	fw.it("takes its own text size", function()
+		Login({ ShapeshiftMana = { Enabled = true, Text = "Value", FontSize = 14 } })
+		CatForm()
+
+		local _, size = FindShapeshiftManaText():GetFont()
+
+		fw.eq(size, 14, "size")
+	end)
+
+	fw.it("passes a secret mana straight to the bar", function()
+		Login({ ShapeshiftMana = { Enabled = true } })
+		CatForm()
+
+		-- Minted after the load, which installs a fresh mock and forgets earlier secrets.
+		local secret = WowMock.MakeSecret(70)
+		local secretMax = WowMock.MakeSecret(200)
+		local manaType = _G.Enum.PowerType.Mana
+
+		_G.UnitPower = function(_, powerType)
+			return powerType == manaType and secret or 3
+		end
+		_G.UnitPowerMax = function(_, powerType)
+			return powerType == manaType and secretMax or 5
+		end
+
+		local ok, err = pcall(WowMock.FireEvent, "UNIT_POWER_FREQUENT", "player", "MANA")
+		fw.truthy(ok, "secret mana: " .. tostring(err))
+
+		local bar = FindShapeshiftManaBar()
+		local _, max = bar:GetMinMaxValues()
+
+		fw.truthy(rawequal(bar:GetValue(), secret), "secret handed to SetValue")
+		fw.truthy(rawequal(max, secretMax), "secret max handed to SetMinMaxValues")
+	end)
+
+	fw.it("has the mana colour on the first load, before any settings change", function()
+		Login({ ShapeshiftMana = { Enabled = true } })
+
+		local r, g, b = FindShapeshiftManaBar():GetStatusBarColor()
+
+		-- WowMock's PowerBarColor answers every power type with the same generic shade.
+		fw.eq(r, 0.5, "red")
+		fw.eq(g, 0.5, "green")
+		fw.eq(b, 0.5, "blue")
+	end)
+
+	fw.it("keeps its colour when a Reload swaps the texture", function()
+		local context = Login({ ShapeshiftMana = { Enabled = true } })
+		local lsm = LibStub("LibSharedMedia-3.0", true)
+
+		lsm:Register("statusbar", "MiniResourceDisplay Mana Texture", "Interface\\AddOns\\Test\\Mana.tga")
+		_G.MiniResourceDisplayDB.Texture = "MiniResourceDisplay Mana Texture"
+		context.Addon:Reload()
+
+		local r = FindShapeshiftManaBar():GetStatusBarColor()
+
+		fw.eq(r, 0.5, "red")
+	end)
+
+	fw.it("takes the configured border", function()
+		local context = Login({ ShapeshiftMana = { Enabled = true } })
+		local border = FindShapeshiftManaBar().Border
+
+		fw.eq(border:GetBackdrop().edgeFile, "Interface\\Buttons\\WHITE8X8", "pixel edge")
+		fw.truthy(border:IsShown(), "shown")
+
+		_G.MiniResourceDisplayDB.BorderStyle = "None"
+		context.Addon:Reload()
+
+		fw.falsy(border:IsShown(), "hidden with None")
+	end)
+
+	fw.it("moves an old centred druid position by the height it had before the mana row", function()
+		_G.MiniResourceDisplayDB = {
+			Point = "CENTER",
+			RelativeTo = "UIParent",
+			RelativePoint = "CENTER",
+			X = 0,
+			Y = -140,
+			ShapeshiftMana = { Enabled = true },
+		}
+
+		local context = harness.Load("MiniResourceDisplay", { class = "DRUID" })
+		_G.UnitPower = function() return 3 end
+		_G.UnitPowerMax = function() return 5 end
+		_G.UnitPowerType = function() return 3, "ENERGY" end
+		harness.Login(context)
+
+		local db = _G.MiniResourceDisplayDB
+		local legacyHeight = DEFAULT_HEIGHT + db.ClassPower.Height
+
+		fw.truthy(FindShapeshiftManaBar():IsShown(), "mana row shown")
+		fw.eq(FindContainer():GetHeight(), legacyHeight + db.ShapeshiftMana.Height, "mana row counted in the height")
+		fw.eq(db.Point, "TOP", "saved point")
+		fw.eq(db.Y, -140 + legacyHeight / 2, "top edge where the 2.9.0 display had it")
+	end)
+end)

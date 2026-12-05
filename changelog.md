@@ -8,6 +8,8 @@ Added a power cost prediction that shades the mana, energy, or other power your 
 
 Added border styles from LibSharedMedia, with size and colour settings on the Look & Feel page. The default stays the thin black outline.
 
+Added a mana bar for druids in cat, bear, and other forms that do not use mana, placed below, above, inside, or offset from the power bar. Turn it on from the new Shapeshift Mana settings page.
+
 ## 2.11.0
 
 Added a Bar Order settings page to choose the order the health, power, stagger, and class power bars stack in.

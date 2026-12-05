@@ -27,6 +27,7 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 - Incoming heals: a prediction bar in the empty part of the health bar for heals in flight, colour configurable (green by default). It can be turned off.
 - Power cost prediction: while the player hard-casts a spell, the part of the power bar's fill the cast will spend is shaded on the right end of the fill, in a configurable colour and opacity (cyan, 0.6 by default). It works for whichever power the bar is showing (mana, energy, rage, focus, and so on), only shades a cost of that same power, and is on by default. Instant casts, channels, and empowered casts are not shaded. It needs a client that can report spell costs.
 - Stagger (Brewmaster monks only): a separate bar, by default under the power bar in Blizzard's order of health, power, then stagger. It fills with the damage still to come from stagger as a share of max health. It has text that follows Show text, Percentages and Hide text suffix, and on retail it shows the plain amount even with Percentages on, because the game hides the stagger amount from addon arithmetic. It updates on health, absorb and aura changes, and on spec change. One configurable colour (pale yellow by default); there is no light/moderate/heavy grading. On Mists Classic the chi row sits under it in the default order.
+- Shapeshift mana (druids only): while the power bar shows something other than mana (cat form energy, bear form rage, moonkin astral power on retail), a separate thin mana bar shows your mana. Off by default. It sits Below or Above the power bar as its own row (the display grows downward and the top edge stays put), Inside the bottom of the power bar, or Manual, hung from the power bar's bottom edge at a vertical offset. Inside and Manual do not change the display's height, so a Manual bar can overlap the rows below. It always uses the mana colour, takes the same texture, background, and border as the other bars, and its text (None, current/max, or percentage) is set on its own page rather than by Show text. It hides in mana forms and whenever the power bar is hidden. Power cost shading stays on the power bar only.
 - Pet bar: a separate health-only bar for your pet (no pet power bar). Off by default; only shows while a pet exists, and follows the same combat show/hide rules as the player bars. It has its own size and position but shares texture, text, colour and other appearance settings.
 - Bar texture: chosen from LibSharedMedia "statusbar" textures. The default "Blizzard" is the stock UI status bar texture. Textures registered by other addons (e.g. SharedMedia) appear in the dropdown automatically, each row previewing its own texture next to the name; the list refreshes when the panel is opened. If a texture pack registers after login, the bars pick up the change automatically without a reload.
 - Bar border: a border drawn around the health, power, stagger, and class power bars. The style is "Pixel" (the default, a 1px line that looks like the old black outline), "None", or any LibSharedMedia "border" entry. It has a size (1 to 5, and the border always sits just outside the bar), a colour, and an opacity. Above size 1 the gap between stacked bars, and between class power boxes, grows by 2 x (size - 1) so borders never cover a neighbouring bar above size 1; the "None" style adds nothing. Changes apply straight away without a reload, and a border pack that registers after login is picked up automatically. A saved `Border = false` from an older version becomes the "None" style once. Bar text is drawn above the borders.
@@ -108,6 +109,18 @@ Pet Bar section:
 | Colour (swatch) | Pale yellow (1, 0.98, 0.72) | Colour of the stagger bar (no opacity control) |
 | Height | 10 | 8-50, step 1 |
 
+### Shapeshift Mana subpanel (druids only; panel does not exist for other classes)
+
+| Option | Default | Range / notes |
+|---|---|---|
+| Show mana when shapeshifted | Off | Show a mana bar while a form's power is not mana |
+| Position | Below | Below, Above, Inside, or Manual |
+| Gap | 0 | 0-20, step 1. Space between the mana bar and the power bar, Below and Above only. Borders above size 1 add to it as they do between other rows |
+| Manual Vertical Offset | 0 | -200 to 200, step 1. Manual only. + up, - down, 0 sits directly below the power bar |
+| Mana Bar Text | None | None, Current / max (uses the power text format), or Percentage. Ignores Show text; Hide text suffix still applies |
+| Mana Text Size | 10 | 8-24, step 1 |
+| Height | 6 | 2-30, step 1. Inside, it is never taller than the power bar |
+
 ### Power Tick subpanel (Classic clients only; panel does not exist on retail)
 
 | Option | Default | Range / notes |
@@ -127,7 +140,7 @@ Pet Bar section:
 
 ### Bar Order subpanel
 
-Up and Down buttons for each bar this character can show (stagger only for monks, class power only where the class has one). Each press swaps the bar with its nearest listed neighbour. The order is saved account-wide as `BarOrder`, default Health, Power, Stagger, ClassPower. Unknown or missing keys in saved data are dropped or appended in default order.
+Up and Down buttons for each bar this character can show (stagger only for monks, class power only where the class has one). Each press swaps the bar with its nearest listed neighbour. The order is saved account-wide as `BarOrder`, default Health, Power, Stagger, ClassPower. Unknown or missing keys in saved data are dropped or appended in default order. A druid's shapeshift mana bar is not in the list; it always travels with the power bar.
 
 ### Misc subpanel
 
@@ -174,6 +187,7 @@ These exist in MiniResourceDisplayDB but have no options widget:
 - Texture I want is not in the dropdown: only LibSharedMedia "statusbar" textures appear. Install an addon that registers them (e.g. SharedMedia) and reopen the settings panel; the list refreshes on open.
 - No stagger bar: you must be a monk in the Brewmaster spec, "Show stagger" on the Stagger panel must be on, and you must have damage staggered. The panel only exists for monks on retail and Mists Classic.
 - No power cost shading: it only shows while hard-casting a spell that costs the same power the power bar is showing, so instant casts, channels, empowered casts, and spells that cost a different power do nothing. "Show power cost prediction" on the Power Cost panel must be on.
+- No shapeshift mana bar: you must be a druid, "Show mana when shapeshifted" on the Shapeshift Mana panel must be on, and the power bar must be shown. It hides in caster form and any other form that uses mana.
 - No incoming heal bar: "Show incoming heals" on the Incoming Heals panel must be on.
 - No shield/absorb overlay: "Show shields" on the Shield panel must be on, and the unit must actually have an absorb.
 - Text shows numbers instead of percent (or the reverse): toggle "Percentages" on the main panel. "Hide text suffix" removes the "%" sign and abbreviation letters.

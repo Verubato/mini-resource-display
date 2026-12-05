@@ -693,3 +693,116 @@ fw.describe("Config panel: Power Cost tab", function()
 		fw.eq(cost.Opacity, 0.5, "opacity")
 	end)
 end)
+
+fw.describe("Config panel: Shapeshift Mana tab", function()
+	local function Find(calls, label)
+		for _, options in ipairs(calls) do
+			if options.LabelText == label then
+				return options
+			end
+		end
+	end
+
+	local function BuildDruid()
+		_G.MiniResourceDisplayDB = nil
+
+		return BuildContext({ class = "DRUID" })
+	end
+
+	fw.it("exists for a druid, after the Class Power tab", function()
+		local _, spies = BuildDruid()
+		local header = FindHeader(spies.PanelHeader, "Shapeshift Mana")
+		local manaIndex, classPowerIndex
+
+		for i, entry in ipairs(spies.Order) do
+			if entry.Kind == "PanelHeader" and entry.Options.Title == "Shapeshift Mana" then
+				manaIndex = i
+			elseif entry.Kind == "PanelHeader" and entry.Options.Title == "Class Power" then
+				classPowerIndex = i
+			end
+		end
+
+		fw.not_nil(header, "header")
+		fw.not_nil(Find(spies.Checkbox, "Show mana when shapeshifted"), "checkbox")
+		fw.truthy(manaIndex > classPowerIndex, "after Class Power")
+	end)
+
+	fw.it("is absent for another class", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+
+		fw.is_nil(FindHeader(spies.PanelHeader, "Shapeshift Mana"), "header")
+		fw.is_nil(Find(spies.Checkbox, "Show mana when shapeshifted"), "checkbox")
+	end)
+
+	fw.it("toggles the saved setting, off by default", function()
+		local _, spies = BuildDruid()
+		local options = Find(spies.Checkbox, "Show mana when shapeshifted")
+
+		fw.eq(options.GetValue(), false, "off by default")
+
+		options.SetValue(true)
+
+		fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana.Enabled, true, "saved")
+	end)
+
+	fw.it("offers the four positions and refuses any other", function()
+		local _, spies = BuildDruid()
+		local options = Find(spies.Dropdown, "Position")
+		local items = options.Items
+
+		fw.eq(#items, 4, "count")
+		fw.eq(items[1], "Below", "first")
+		fw.eq(items[2], "Above", "second")
+		fw.eq(items[3], "Inside", "third")
+		fw.eq(items[4], "Manual", "fourth")
+
+		options.SetValue("Inside")
+		fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana.Position, "Inside", "saved")
+
+		options.SetValue("Sideways")
+		fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana.Position, "Below", "unknown falls back to the default")
+	end)
+
+	fw.it("offers None and the main bars' text modes, and refuses any other", function()
+		local _, spies = BuildDruid()
+		local options = Find(spies.Dropdown, "Mana Bar Text")
+
+		fw.eq(options.Items[1], "None", "first")
+		fw.eq(options.Items[2], "Value", "second")
+		fw.eq(options.Items[3], "Percent", "third")
+
+		options.SetValue("Percent")
+		fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana.Text, "Percent", "saved")
+
+		options.SetValue("Bogus")
+		fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana.Text, "None", "unknown falls back to the default")
+	end)
+
+	for _, case in ipairs({
+		{ Label = "Height", Key = "Height", Low = 2, High = 30 },
+		{ Label = "Gap", Key = "Gap", Low = 0, High = 20 },
+		{ Label = "Mana Text Size", Key = "FontSize", Low = 8, High = 24 },
+		{ Label = "Manual Vertical Offset", Key = "OffsetY", Low = -200, High = 200 },
+	}) do
+		fw.it("clamps " .. case.Label .. " to " .. case.Low .. " to " .. case.High, function()
+			local _, spies = BuildDruid()
+			local options
+
+			for _, slider in ipairs(spies.Slider) do
+				if slider.LabelText == case.Label and slider.Parent.name == "Shapeshift Mana" then
+					options = slider
+				end
+			end
+
+			fw.not_nil(options, "slider")
+
+			options.SetValue(case.High + 50)
+			fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana[case.Key], case.High, "high")
+
+			options.SetValue(case.Low - 50)
+			fw.eq(_G.MiniResourceDisplayDB.ShapeshiftMana[case.Key], case.Low, "low")
+		end)
+	end
+end)

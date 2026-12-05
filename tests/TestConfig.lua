@@ -46,6 +46,7 @@ local function BuildContext(loadOptions)
 		Checkbox = Spy(framework, "Checkbox", order),
 		Slider = Spy(framework, "Slider", order),
 		Button = Spy(framework, "Button", order),
+		ColorSwatch = Spy(framework, "ColorSwatch", order),
 	}
 
 	harness.Login(context)
@@ -513,5 +514,80 @@ fw.describe("Bar order", function()
 
 		fw.eq(order[1], "Health", "health first again")
 		fw.eq(order[2], "Power", "power second again")
+	end)
+end)
+
+fw.describe("Config panel: Power Cost tab", function()
+	local function Build(costApi)
+		_G.MiniResourceDisplayDB = nil
+
+		local context = harness.Load("MiniResourceDisplay")
+		local framework = context.Addon.Framework
+		local order = {}
+		local spies = {
+			PanelHeader = Spy(framework, "PanelHeader", order),
+			Checkbox = Spy(framework, "Checkbox", order),
+			ColorSwatch = Spy(framework, "ColorSwatch", order),
+		}
+
+		_G.C_Spell.GetSpellPowerCost = costApi
+		_G.GetSpellPowerCost = nil
+
+		harness.Login(context)
+
+		return context, spies
+	end
+
+	local function FindCheckbox(spies)
+		for _, options in ipairs(spies.Checkbox) do
+			if options.LabelText == "Show power cost prediction" then
+				return options
+			end
+		end
+	end
+
+	fw.it("exists when the client can tell a spell's cost", function()
+		local _, spies = Build(function() end)
+
+		fw.not_nil(FindHeader(spies.PanelHeader, "Power Cost"), "header")
+		fw.not_nil(FindCheckbox(spies), "checkbox")
+	end)
+
+	fw.it("is absent when neither cost API exists", function()
+		local _, spies = Build(nil)
+
+		fw.is_nil(FindHeader(spies.PanelHeader, "Power Cost"), "header")
+		fw.is_nil(FindCheckbox(spies), "checkbox")
+	end)
+
+	fw.it("toggles the saved setting", function()
+		local _, spies = Build(function() end)
+		local options = FindCheckbox(spies)
+
+		fw.eq(options.GetValue(), true, "on by default")
+
+		options.SetValue(false)
+
+		fw.eq(_G.MiniResourceDisplayDB.PowerCost.Enabled, false, "saved")
+	end)
+
+	fw.it("saves the swatch colour and opacity", function()
+		local _, spies = Build(function() end)
+		local swatch
+
+		for _, options in ipairs(spies.ColorSwatch) do
+			if options.Parent.name == "Power Cost" then
+				swatch = options
+			end
+		end
+
+		fw.not_nil(swatch, "swatch")
+
+		swatch.SetValue(0.1, 0.2, 0.3, 0.5)
+
+		local cost = _G.MiniResourceDisplayDB.PowerCost
+
+		fw.eq(cost.Color[2], 0.2, "green")
+		fw.eq(cost.Opacity, 0.5, "opacity")
 	end)
 end)

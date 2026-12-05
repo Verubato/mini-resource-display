@@ -10,6 +10,9 @@ local smoothing = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpo
 ---@type Db
 local db
 
+-- Read at addon load so a test can stub the API after the file loads.
+local GetSpellPowerCost
+
 local playerGroup
 local petGroup
 local mediaSubscribed = false
@@ -31,6 +34,14 @@ local SPEC_RUNE_COLOR_INDEX = {
 }
 
 local RUNE_UPDATE_INTERVAL = 0.1
+
+local CAST_EVENTS = {
+	"UNIT_SPELLCAST_START",
+	"UNIT_SPELLCAST_STOP",
+	"UNIT_SPELLCAST_FAILED",
+	"UNIT_SPELLCAST_INTERRUPTED",
+	"UNIT_SPELLCAST_SUCCEEDED",
+}
 
 local BREWMASTER_SPEC_ID = 268
 
@@ -250,6 +261,33 @@ local function IsBrewmaster()
 	end
 
 	return addon.ClassPower:CurrentSpecId() == BREWMASTER_SPEC_ID
+end
+
+---Whether this client can tell what a spell costs.
+---@return boolean
+function addon:HasPowerCostPrediction()
+	return GetSpellPowerCost ~= nil
+end
+
+---The cost of the spell in the given power type, handed back untouched so a secret passes
+---through.
+---@param spellID number
+---@param powerType number
+---@return number?
+local function ReadCastCost(spellID, powerType)
+	local costs = GetSpellPowerCost(spellID)
+
+	if type(costs) ~= "table" then
+		return nil
+	end
+
+	for _, entry in ipairs(costs) do
+		if not mini:IsSecret(entry.type) and entry.type == powerType then
+			return entry.cost
+		end
+	end
+
+	return nil
 end
 
 -- A live client raises on an event name it doesn't know, so a name this addon added for a
@@ -659,10 +697,49 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 	end
 
+	function group:UpdatePowerCost()
+		local bar = self.powerCostBar
+
+		if not bar then return end
+
+		local cost = db.PowerCost.Enabled and self.castSpellID and ReadCastCost(self.castSpellID, self.powerType)
+
+		if cost == nil or cost == false then
+			bar:Hide()
+			return
+		end
+
+		bar:SetMinMaxValues(0, UnitPower(self.unit, self.powerType) or 0)
+		bar:SetValue(cost)
+		bar:Show()
+	end
+
+	function group:OnCastStart(castGUID, spellID)
+		if not self.powerCostBar then return end
+
+		self.castGUID = castGUID
+		self.castSpellID = spellID
+		self:UpdatePowerCost()
+	end
+
+	function group:OnCastEnd(castGUID)
+		-- A late end event from the previous cast must not clear a queued cast that has started.
+		if not mini:IsSecret(castGUID) and castGUID ~= self.castGUID then return end
+
+		self:ClearCast()
+	end
+
+	function group:ClearCast()
+		self.castGUID = nil
+		self.castSpellID = nil
+		self:UpdatePowerCost()
+	end
+
 	function group:UpdatePower()
 		if not self.powerBar then return end
 
 		local powerType = UnitPowerType(self.unit)
+		self.powerType = powerType
 		local power = UnitPower(self.unit, powerType) or 0
 		local max = UnitPowerMax(self.unit, powerType) or 1
 
@@ -691,6 +768,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 				self.powerText:SetText(string.format(format, current, maximum))
 			end
 		end
+
+		self:UpdatePowerCost()
 	end
 
 	function group:CreateClassPower()
@@ -921,7 +1000,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		-- the marker draws over the fill but stays under the text frame.
 		self.tickFrame = CreateFrame("Frame", nil, self.powerBar)
 		self.tickFrame:SetAllPoints(self.powerBar)
-		self.tickFrame:SetFrameLevel((self.powerBar:GetFrameLevel() or 0) + 1)
+		-- Above the power cost overlay, which sits one level over the bar.
+		self.tickFrame:SetFrameLevel((self.powerBar:GetFrameLevel() or 0) + 2)
 		self.tickFrame:Hide()
 
 		-- Deliberately a flat, fully opaque block with no edging. The marker sweeps across both
@@ -1001,6 +1081,18 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 	end
 
+	function group:UpdatePowerCostColor()
+		if not self.powerCostBar then return end
+
+		local pc = db.PowerCost.Color
+		self.powerCostBar:SetStatusBarColor(
+			(pc and pc[1]) or 0,
+			(pc and pc[2]) or 1,
+			(pc and pc[3]) or 1,
+			db.PowerCost.Opacity or 0.6
+		)
+	end
+
 	function group:UpdateColors()
 		local hr, hg, hb
 
@@ -1048,6 +1140,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 				1
 			)
 		end
+
+		self:UpdatePowerCostColor()
 
 		if self.staggerBar then
 			local sc = db.StaggerColor
@@ -1107,6 +1201,18 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 				ihTex:SetHorizTile(false)
 				ihTex:SetVertTile(false)
 			end
+		end
+
+		if texture and self.powerCostBar then
+			self.powerCostBar:SetStatusBarTexture(texture)
+			local costTex = self.powerCostBar:GetStatusBarTexture()
+			if costTex then
+				costTex:SetHorizTile(false)
+				costTex:SetVertTile(false)
+			end
+
+			-- A new texture drops the bar's colour, and UpdateColors runs before the first one.
+			self:UpdatePowerCostColor()
 		end
 
 		if self.staggerBar then
@@ -1286,6 +1392,15 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 		self:UpdateTextures()
 
+		if self.powerBar and GetSpellPowerCost then
+			-- The fill's own corner tracks the power with no arithmetic, so a secret value works.
+			self.powerCostBar = CreateFrame("StatusBar", nil, self.powerBar)
+			self.powerCostBar:SetReverseFill(true)
+			self.powerCostBar:SetPoint("TOPLEFT", self.powerBar, "TOPLEFT", 0, 0)
+			self.powerCostBar:SetPoint("BOTTOMRIGHT", self.powerBar:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
+			self.powerCostBar:Hide()
+		end
+
 		-- Anchor bars to the right edge of the health bar fill texture so they auto-track health changes.
 		self.incomingHealBar:SetPoint("TOPLEFT", self.healthBar:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
 		self.incomingHealBar:SetPoint("BOTTOMRIGHT", self.healthBar, "BOTTOMRIGHT", 0, 0)
@@ -1309,6 +1424,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		local baseLevel = self.container:GetFrameLevel() or 0
 		self.healthBar:SetFrameLevel(baseLevel + 1)
 		if self.powerBar then self.powerBar:SetFrameLevel(baseLevel + 1) end
+		if self.powerCostBar then self.powerCostBar:SetFrameLevel(baseLevel + 2) end
 		if self.staggerBar then self.staggerBar:SetFrameLevel(baseLevel + 1) end
 		if self.powerBar and addon.PowerTick:IsSupported() then self:CreateTicker() end
 		self.incomingHealBar:SetFrameLevel(baseLevel + 1)
@@ -1378,11 +1494,12 @@ local function Load()
 	addon:Reload()
 end
 
-local function OnEvent(_, event, arg1, arg2)
+local function OnEvent(_, event, arg1, arg2, arg3)
 	if event == "PLAYER_ENTERING_WORLD" then
 		-- A zone change can put an arbitrary gap between the last observed tick and the next,
 		-- so the cadence has to restart from scratch.
 		addon.PowerTick:Reset()
+		playerGroup:ClearCast()
 		playerGroup:UpdateHealth()
 		playerGroup:UpdateAbsorb()
 		playerGroup:UpdatePower()
@@ -1392,6 +1509,21 @@ local function OnEvent(_, event, arg1, arg2)
 		petGroup:UpdateVisibility()
 		petGroup:UpdateHealth()
 		petGroup:UpdateAbsorb()
+		return
+	end
+
+	if event == "UNIT_SPELLCAST_START" then
+		if arg1 == "player" then
+			playerGroup:OnCastStart(arg2, arg3)
+		end
+		return
+	end
+
+	if event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_FAILED"
+	or event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_SUCCEEDED" then
+		if arg1 == "player" then
+			playerGroup:OnCastEnd(arg2)
+		end
 		return
 	end
 
@@ -1489,6 +1621,8 @@ local function OnEvent(_, event, arg1, arg2)
 end
 
 local function OnAddonLoaded()
+	GetSpellPowerCost = (C_Spell and C_Spell.GetSpellPowerCost) or _G.GetSpellPowerCost
+
 	addon.Config:Init()
 
 	db = mini:GetSavedVars()
@@ -1534,6 +1668,16 @@ local function OnAddonLoaded()
 			end
 
 			RegisterEventGuarded(eventsFrame, "PLAYER_SPECIALIZATION_CHANGED")
+
+			if addon:HasPowerCostPrediction() then
+				for _, castEvent in ipairs(CAST_EVENTS) do
+					if eventsFrame.RegisterUnitEvent then
+						eventsFrame:RegisterUnitEvent(castEvent, "player")
+					else
+						eventsFrame:RegisterEvent(castEvent)
+					end
+				end
+			end
 
 			if addon:HasStagger() then
 				if eventsFrame.RegisterUnitEvent then

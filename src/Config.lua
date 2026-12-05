@@ -81,6 +81,13 @@ local dbDefaults = {
 	ShowIncomingHeal = true,
 	IncomingHealColor = { 0, 1, 0 },
 
+	PowerCost = {
+		Enabled = true,
+		Color = { 0, 1, 1 },
+		-- Low enough that the power underneath still reads through.
+		Opacity = 0.6,
+	},
+
 	ShowStagger = true,
 	StaggerColor = { 1, 0.98, 0.72 },
 	StaggerHeight = 10,
@@ -724,6 +731,68 @@ function M:Init()
 	ihPanel:HookScript("OnShow", function()
 		ihSwatch:MiniRefresh()
 	end)
+
+	if addon:HasPowerCostPrediction() then
+		local pcPanel = CreateFrame("Frame")
+		pcPanel.name = "Power Cost"
+		mini:AddSubCategory(category, pcPanel)
+		panels[#panels + 1] = pcPanel
+
+		local pcHeader = mini:PanelHeader({
+			Parent = pcPanel,
+			Title = "Power Cost",
+			Description = "Shades the mana, energy, or other power your current cast will spend on the power bar.",
+			Gap = 6,
+			Divider = "Settings",
+		})
+
+		local pcEnabledChk = mini:Checkbox({
+			Parent = pcPanel,
+			LabelText = "Show power cost prediction",
+			Tooltip = "Whether to shade the part of the power bar your current cast will spend.",
+			GetValue = function()
+				return db.PowerCost.Enabled
+			end,
+			SetValue = function(value)
+				db.PowerCost.Enabled = value
+				addon:Reload()
+			end,
+		})
+
+		pcEnabledChk:SetPoint("TOPLEFT", pcHeader.Anchor, "BOTTOMLEFT", 0, -verticalSpacing)
+
+		local pcSwatch = mini:ColorSwatch({
+			Parent = pcPanel,
+			LabelText = "Colour",
+			Tooltip = "Click to change colour and opacity",
+			Size = 24,
+			GetValue = function()
+				local c = db.PowerCost.Color
+				return c[1] or 0, c[2] or 1, c[3] or 1, db.PowerCost.Opacity or 0.6
+			end,
+			SetValue = function(r, g, b, a)
+				db.PowerCost.Color[1] = r
+				db.PowerCost.Color[2] = g
+				db.PowerCost.Color[3] = b
+				db.PowerCost.Opacity = a
+			end,
+			OnChange = function()
+				addon:Reload()
+			end,
+		})
+
+		pcSwatch.Label:ClearAllPoints()
+		pcSwatch.Label:SetPoint("TOPLEFT", pcEnabledChk, "BOTTOMLEFT", 0, -verticalSpacing)
+		pcSwatch:SetPoint("LEFT", pcSwatch.Label, "RIGHT", 8, 0)
+
+		local pcSwatchHint = pcPanel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+		pcSwatchHint:SetPoint("LEFT", pcSwatch, "RIGHT", 8, 0)
+		pcSwatchHint:SetText("Click to change colour and opacity")
+
+		pcPanel:HookScript("OnShow", function()
+			pcSwatch:MiniRefresh()
+		end)
+	end
 
 	if addon:HasStagger() then
 		local staggerPanel = CreateFrame("Frame")

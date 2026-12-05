@@ -932,3 +932,259 @@ fw.describe("Bar order", function()
 		context.Addon:Reload()
 	end)
 end)
+
+---The overlay is the StatusBar parented to the power bar.
+---@return table?
+local function FindPowerCostBar()
+	local powerBar = FindPowerBar()
+
+	for _, frame in ipairs(WowMock.Frames) do
+		if frame:GetObjectType() == "StatusBar" and frame:GetParent() == powerBar then
+			return frame
+		end
+	end
+end
+
+fw.describe("Power cost prediction", function()
+	local realPowerType = _G.UnitPowerType
+	local realUnitPower = _G.UnitPower
+	local ENERGY = 3
+
+	---@param costs table? what the spell cost API hands back
+	---@param stage function? runs after load and before login
+	local function Login(costs, stage)
+		_G.MiniResourceDisplayDB = nil
+
+		local context = harness.Load("MiniResourceDisplay")
+		_G.C_Spell.GetSpellPowerCost = function()
+			return costs
+		end
+
+		if stage then stage() end
+
+		harness.Login(context)
+
+		return context
+	end
+
+	fw.before_each(function()
+		_G.UnitPowerType = realPowerType
+		_G.UnitPower = realUnitPower
+	end)
+
+	fw.it("defaults to on and shades the cost of a cast", function()
+		Login({ { type = 0, cost = 30 } })
+
+		fw.eq(_G.MiniResourceDisplayDB.PowerCost.Enabled, true, "default")
+		fw.falsy(FindPowerCostBar():IsShown(), "hidden before a cast")
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		local bar = FindPowerCostBar()
+		local min, max = bar:GetMinMaxValues()
+
+		fw.truthy(bar:IsShown(), "shown")
+		fw.eq(bar:GetValue(), 30, "cost")
+		fw.eq(min, 0, "starts at zero")
+		fw.eq(max, 50, "ranged on current power")
+	end)
+
+	fw.it("follows power changes during a cast", function()
+		Login({ { type = 0, cost = 30 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+		_G.UnitPower = function()
+			return 40
+		end
+		WowMock.FireEvent("UNIT_POWER_FREQUENT", "player", "MANA")
+
+		local _, max = FindPowerCostBar():GetMinMaxValues()
+		fw.eq(max, 40, "ranged on the new power")
+	end)
+
+	fw.it("re-reads the cost for the new power type when the form changes mid-cast", function()
+		Login({ { type = 0, cost = 10 }, { type = ENERGY, cost = 35 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+		fw.eq(FindPowerCostBar():GetValue(), 10, "mana cost first")
+
+		_G.UnitPowerType = function()
+			return ENERGY, "ENERGY"
+		end
+		WowMock.FireEvent("UNIT_DISPLAYPOWER", "player")
+
+		fw.eq(FindPowerCostBar():GetValue(), 35, "energy cost after the change")
+	end)
+
+	fw.it("stays hidden when turned off", function()
+		local context = Login({ { type = 0, cost = 30 } })
+
+		_G.MiniResourceDisplayDB.PowerCost.Enabled = false
+		context.Addon:Reload()
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		fw.falsy(FindPowerCostBar():IsShown(), "hidden")
+	end)
+
+	fw.it("hangs from the fill's right edge and fills from the right", function()
+		Login({ { type = 0, cost = 30 } })
+
+		local bar = FindPowerCostBar()
+		local point, relativeTo = bar:GetPoint(1)
+		local lastPoint, lastRelativeTo, lastRelativePoint = bar:GetPoint(2)
+
+		fw.eq(point, "TOPLEFT", "first point")
+		fw.truthy(relativeTo == FindPowerBar(), "first point on the power bar")
+		fw.eq(lastPoint, "BOTTOMRIGHT", "second point")
+		fw.truthy(lastRelativeTo == FindPowerBar():GetStatusBarTexture(), "second point on the fill")
+		fw.eq(lastRelativePoint, "BOTTOMRIGHT", "fill's right edge")
+		fw.eq(bar.__reverseFill, true, "reverse fill")
+	end)
+
+	for _, endEvent in ipairs({
+		"UNIT_SPELLCAST_STOP",
+		"UNIT_SPELLCAST_FAILED",
+		"UNIT_SPELLCAST_INTERRUPTED",
+		"UNIT_SPELLCAST_SUCCEEDED",
+	}) do
+		fw.it("hides on " .. endEvent .. " for the same cast", function()
+			Login({ { type = 0, cost = 30 } })
+
+			WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+			WowMock.FireEvent(endEvent, "player", "guid1", 100)
+
+			fw.falsy(FindPowerCostBar():IsShown(), "hidden")
+		end)
+	end
+
+	fw.it("ignores an end event from another cast", function()
+		Login({ { type = 0, cost = 30 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid2", 100)
+		WowMock.FireEvent("UNIT_SPELLCAST_STOP", "player", "guid1", 100)
+
+		fw.truthy(FindPowerCostBar():IsShown(), "still shown")
+	end)
+
+	fw.it("ignores another unit's cast", function()
+		Login({ { type = 0, cost = 30 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "target", "guid1", 100)
+
+		fw.falsy(FindPowerCostBar():IsShown(), "hidden")
+	end)
+
+	fw.it("clears on entering the world", function()
+		Login({ { type = 0, cost = 30 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+		WowMock.FireEvent("PLAYER_ENTERING_WORLD")
+
+		fw.falsy(FindPowerCostBar():IsShown(), "hidden")
+	end)
+
+	fw.it("ignores a cost in a power the bar is not showing", function()
+		Login({ { type = ENERGY, cost = 30 } })
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		fw.falsy(FindPowerCostBar():IsShown(), "mana bar, energy cost")
+	end)
+
+	fw.it("shades a cost in whichever power the bar is showing", function()
+		Login({ { type = 0, cost = 10 }, { type = ENERGY, cost = 35 } }, function()
+			_G.UnitPowerType = function()
+				return ENERGY, "ENERGY"
+			end
+		end)
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		fw.truthy(FindPowerCostBar():IsShown(), "shown")
+		fw.eq(FindPowerCostBar():GetValue(), 35, "the energy entry")
+	end)
+
+	fw.it("passes a secret cost and power straight to the bar", function()
+		local entry = { type = 0, cost = 30 }
+		Login({ entry })
+
+		-- Minted after the load, which installs a fresh mock and forgets earlier secrets.
+		local secretCost = WowMock.MakeSecret(30)
+		local secretPower = WowMock.MakeSecret(50)
+		entry.cost = secretCost
+		_G.UnitPower = function()
+			return secretPower
+		end
+
+		local ok, err = pcall(WowMock.FireEvent, "UNIT_SPELLCAST_START", "player", "guid1", 100)
+		fw.truthy(ok, "secret values: " .. tostring(err))
+
+		local bar = FindPowerCostBar()
+		local _, max = bar:GetMinMaxValues()
+
+		fw.truthy(rawequal(bar:GetValue(), secretCost), "secret cost handed to SetValue")
+		fw.truthy(rawequal(max, secretPower), "secret power handed to SetMinMaxValues")
+	end)
+
+	fw.it("skips a cost entry whose type is secret", function()
+		Login({ { type = WowMock.MakeSecret(0), cost = 30 } })
+
+		local ok, err = pcall(WowMock.FireEvent, "UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		fw.truthy(ok, "secret type: " .. tostring(err))
+		fw.falsy(FindPowerCostBar():IsShown(), "hidden")
+	end)
+
+	fw.it("falls back to a global GetSpellPowerCost", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local context = harness.Load("MiniResourceDisplay")
+		_G.C_Spell.GetSpellPowerCost = nil
+		_G.GetSpellPowerCost = function()
+			return { { type = 0, cost = 12 } }
+		end
+
+		harness.Login(context)
+		_G.GetSpellPowerCost = nil
+
+		WowMock.FireEvent("UNIT_SPELLCAST_START", "player", "guid1", 100)
+
+		fw.eq(FindPowerCostBar():GetValue(), 12, "cost from the global")
+	end)
+
+	fw.it("makes no overlay when the client cannot tell the cost", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local context = harness.Load("MiniResourceDisplay")
+		harness.Login(context)
+
+		fw.is_nil(FindPowerCostBar(), "no overlay")
+		fw.falsy(context.Addon:HasPowerCostPrediction(), "unsupported")
+	end)
+
+	fw.it("has its colour on the first load, before any settings change", function()
+		Login({ { type = 0, cost = 30 } })
+
+		local r, g, b, a = FindPowerCostBar():GetStatusBarColor()
+
+		fw.eq(r, 0, "red")
+		fw.eq(g, 1, "green")
+		fw.eq(b, 1, "blue")
+		fw.eq(a, 0.6, "opacity")
+	end)
+
+	fw.it("takes the configured colour and opacity", function()
+		local context = Login({ { type = 0, cost = 30 } })
+
+		_G.MiniResourceDisplayDB.PowerCost.Color = { 0.1, 0.2, 0.3 }
+		_G.MiniResourceDisplayDB.PowerCost.Opacity = 0.4
+		context.Addon:Reload()
+
+		local r, g, b, a = FindPowerCostBar():GetStatusBarColor()
+
+		fw.eq(r, 0.1, "red")
+		fw.eq(g, 0.2, "green")
+		fw.eq(b, 0.3, "blue")
+		fw.eq(a, 0.4, "opacity")
+	end)
+end)

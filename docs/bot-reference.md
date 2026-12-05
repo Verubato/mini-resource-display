@@ -25,6 +25,7 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 - Power colour: follows the standard Blizzard colour for your current power type (mana blue, rage red, energy yellow, and so on) by default.
 - Shields (absorbs): a shield overlay fills the empty part of the health bar for absorbs; when absorbs exceed missing health, an overshield overlay fills backwards from the right edge of the bar. Colour and opacity are configurable; the whole indicator can be turned off.
 - Incoming heals: a prediction bar in the empty part of the health bar for heals in flight, colour configurable (green by default). It can be turned off.
+- Power cost prediction: while the player hard-casts a spell, the part of the power bar's fill the cast will spend is shaded on the right end of the fill, in a configurable colour and opacity (cyan, 0.6 by default). It works for whichever power the bar is showing (mana, energy, rage, focus, and so on), only shades a cost of that same power, and is on by default. Instant casts, channels, and empowered casts are not shaded. It needs a client that can report spell costs.
 - Stagger (Brewmaster monks only): a separate bar, by default under the power bar in Blizzard's order of health, power, then stagger. It fills with the damage still to come from stagger as a share of max health. It has text that follows Show text, Percentages and Hide text suffix, and on retail it shows the plain amount even with Percentages on, because the game hides the stagger amount from addon arithmetic. It updates on health, absorb and aura changes, and on spec change. One configurable colour (pale yellow by default); there is no light/moderate/heavy grading. On Mists Classic the chi row sits under it in the default order.
 - Pet bar: a separate health-only bar for your pet (no pet power bar). Off by default; only shows while a pet exists, and follows the same combat show/hide rules as the player bars. It has its own size and position but shares texture, text, colour and other appearance settings.
 - Bar texture: chosen from LibSharedMedia "statusbar" textures. The default "Blizzard" is the stock UI status bar texture. Textures registered by other addons (e.g. SharedMedia) appear in the dropdown automatically, each row previewing its own texture next to the name; the list refreshes when the panel is opened. If a texture pack registers after login, the bars pick up the change automatically without a reload.
@@ -87,6 +88,13 @@ Pet Bar section:
 |---|---|---|
 | Show incoming heals | On | Show the incoming heal prediction on the health bar |
 | Colour (swatch) | Green | Colour of the incoming heal prediction bar (no opacity control) |
+
+### Power Cost subpanel (panel does not exist on clients that cannot report spell costs)
+
+| Option | Default | What it does |
+|---|---|---|
+| Show power cost prediction | On | Shade the part of the power bar the current cast will spend |
+| Colour (swatch) | Cyan (0, 1, 1), opacity 0.6 | Colour and opacity of the shaded cost |
 
 ### Stagger subpanel (monks on retail and Mists Classic only; panel does not exist otherwise)
 
@@ -161,6 +169,7 @@ These exist in MiniResourceDisplayDB but have no options widget:
 - Power tick marker seems out of sync: the cadence is inferred from observed regen gains, so it needs a tick or two to lock on after zoning or switching forms/power type. `/mrd tick` shows the recent gain intervals.
 - Texture I want is not in the dropdown: only LibSharedMedia "statusbar" textures appear. Install an addon that registers them (e.g. SharedMedia) and reopen the settings panel; the list refreshes on open.
 - No stagger bar: you must be a monk in the Brewmaster spec, "Show stagger" on the Stagger panel must be on, and you must have damage staggered. The panel only exists for monks on retail and Mists Classic.
+- No power cost shading: it only shows while hard-casting a spell that costs the same power the power bar is showing, so instant casts, channels, empowered casts, and spells that cost a different power do nothing. "Show power cost prediction" on the Power Cost panel must be on.
 - No incoming heal bar: "Show incoming heals" on the Incoming Heals panel must be on.
 - No shield/absorb overlay: "Show shields" on the Shield panel must be on, and the unit must actually have an absorb.
 - Text shows numbers instead of percent (or the reverse): toggle "Percentages" on the main panel. "Hide text suffix" removes the "%" sign and abbreviation letters.

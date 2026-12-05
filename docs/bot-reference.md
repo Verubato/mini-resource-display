@@ -1,6 +1,6 @@
 # MiniResourceDisplay bot reference
 
-Addon: MiniResourceDisplay, version 2.10.2, by Verz.
+Addon: MiniResourceDisplay, version 2.11.0, by Verz.
 Supported interface versions (from the .toc): 120107, 120105, 120100, 16001, 50504, 40402, 38002, 38000, 30405, 30300, 20506, 11509. This covers retail (12.1.7), WoW Forever (1.60), and the Classic clients (Mists Classic, Cataclysm Classic, Wrath Classic, TBC Classic, Classic Era).
 Saved variables: MiniResourceDisplayDB (account wide). Bundled libraries: LibStub, CallbackHandler-1.0, LibSharedMedia-3.0, LibUIDropDownMenu, MiniFramework.
 
@@ -17,7 +17,7 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 
 ## Features and behaviour
 
-- Player bars: a health bar with a power bar below it, in a shared container. Either bar can be hidden. Bar fill animates smoothly on clients that support status bar interpolation.
+- Player bars: a health bar with a power bar below it, in a shared container. Either bar can be hidden. The stacking order of health, power, stagger and class power can be changed on the Bar Order subpanel; hidden bars leave no gap. Bar fill animates smoothly on clients that support status bar interpolation.
 - Visibility: by default the display only shows in combat, fading in when combat starts and out when it ends (1 second each way). "Always show" keeps it visible; out of combat it then uses the "Out of combat opacity" value.
 - Moving: drag the bars with the left mouse button; position is saved. The "Locked" checkbox locks all bars (a locked frame also ignores the mouse). The player display's top edge defaults to 123 pixels below screen centre; the pet bar's to 155.5 pixels below. Positions are kept by the top edge, so when a row appears or disappears (class power pips in cat form, the stagger bar) the display grows or shrinks downward and the top stays put. Positions saved by 2.9.0 or earlier are converted to the top edge once on the first load, without moving the bars.
 - Text: current/max values on each bar, abbreviated for large numbers (e.g. "1.2K"). "Percentages" switches to percent. "Hide text suffix" drops the "%" and abbreviation suffixes and shows raw numbers.
@@ -25,11 +25,11 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 - Power colour: follows the standard Blizzard colour for your current power type (mana blue, rage red, energy yellow, and so on) by default.
 - Shields (absorbs): a shield overlay fills the empty part of the health bar for absorbs; when absorbs exceed missing health, an overshield overlay fills backwards from the right edge of the bar. Colour and opacity are configurable; the whole indicator can be turned off.
 - Incoming heals: a prediction bar in the empty part of the health bar for heals in flight, colour configurable (green by default). It can be turned off.
-- Stagger (Brewmaster monks only): a separate bar under the power bar, in Blizzard's order of health, power, then stagger. It fills with the damage still to come from stagger as a share of max health. It has text that follows Show text, Percentages and Hide text suffix, and on retail it shows the plain amount even with Percentages on, because the game hides the stagger amount from addon arithmetic. It updates on health, absorb and aura changes, and on spec change. One configurable colour (pale yellow by default); there is no light/moderate/heavy grading. On Mists Classic the chi row sits under it.
+- Stagger (Brewmaster monks only): a separate bar, by default under the power bar in Blizzard's order of health, power, then stagger. It fills with the damage still to come from stagger as a share of max health. It has text that follows Show text, Percentages and Hide text suffix, and on retail it shows the plain amount even with Percentages on, because the game hides the stagger amount from addon arithmetic. It updates on health, absorb and aura changes, and on spec change. One configurable colour (pale yellow by default); there is no light/moderate/heavy grading. On Mists Classic the chi row sits under it in the default order.
 - Pet bar: a separate health-only bar for your pet (no pet power bar). Off by default; only shows while a pet exists, and follows the same combat show/hide rules as the player bars. It has its own size and position but shares texture, text, colour and other appearance settings.
 - Bar texture: chosen from LibSharedMedia "statusbar" textures. The default "Blizzard" is the stock UI status bar texture. Textures registered by other addons (e.g. SharedMedia) appear in the dropdown automatically, each row previewing its own texture next to the name; the list refreshes when the panel is opened. If a texture pack registers after login, the bars pick up the change automatically without a reload.
 - Power tick (Classic clients only): a vertical marker sweeps across the power bar and restarts on every server regen tick (2 second cadence). Mana and energy only. The marker hides at full power, and for mana it hides while the five second rule is active and until the next real tick reveals the cadence. Energy ticks are recognised by the 20-energy tick amount (40 with Adrenaline Rush), so procs and refunds are ignored.
-- Class power: a row of pips under the power bar for combo points, holy power, soul shards, chi, arcane charges, essence, and runes. On by default; per-spec visibility lets you hide it for specs that do not use the resource.
+- Class power: a row of pips, by default at the bottom of the display, for combo points, holy power, soul shards, chi, arcane charges, essence, and runes. On by default; per-spec visibility lets you hide it for specs that do not use the resource.
 
 The display loads after you first enter the world, so it appears shortly after the loading screen, not at the login screen.
 
@@ -91,7 +91,7 @@ Look & Feel section:
 
 | Option | Default | What it does |
 |---|---|---|
-| Show stagger | On | Show a bar under the power bar for the damage still to come from stagger, measured against max health. Only Brewmasters see it |
+| Show stagger | On | Show a bar for the damage still to come from stagger, measured against max health. Only Brewmasters see it |
 | Colour (swatch) | Pale yellow (1, 0.98, 0.72) | Colour of the stagger bar (no opacity control) |
 | Height | 10 | 8-50, step 1 |
 
@@ -107,10 +107,14 @@ Look & Feel section:
 
 | Option | Default | Notes |
 |---|---|---|
-| Show class power | On | Row of pips under the power bar for combo points, holy power, soul shards, chi, arcane charges, essence or runes, whichever applies to your class. Pips use your class colour, except retail Death Knight runes, which follow your spec colour |
+| Show class power | On | Row of pips for combo points, holy power, soul shards, chi, arcane charges, essence or runes, whichever applies to your class. Pips use your class colour, except retail Death Knight runes, which follow your spec colour |
 | Show on (per spec/class checkboxes) | On | One checkbox per spec (or per class where the resource isn't spec-gated) that has the resource on this client; unticking one hides the row on that spec |
 | Height | 10 | 4-30, step 1 |
 | Spacing | 2 | 0-10, step 1 (gap between pips) |
+
+### Bar Order subpanel
+
+Up and Down buttons for each bar this character can show (stagger only for monks, class power only where the class has one). Each press swaps the bar with its nearest listed neighbour. The order is saved account-wide as `BarOrder`, default Health, Power, Stagger, ClassPower. Unknown or missing keys in saved data are dropped or appended in default order.
 
 ### Misc subpanel
 

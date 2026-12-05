@@ -29,6 +29,7 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 - Stagger (Brewmaster monks only): a separate bar, by default under the power bar in Blizzard's order of health, power, then stagger. It fills with the damage still to come from stagger as a share of max health. It has text that follows Show text, Percentages and Hide text suffix, and on retail it shows the plain amount even with Percentages on, because the game hides the stagger amount from addon arithmetic. It updates on health, absorb and aura changes, and on spec change. One configurable colour (pale yellow by default); there is no light/moderate/heavy grading. On Mists Classic the chi row sits under it in the default order.
 - Pet bar: a separate health-only bar for your pet (no pet power bar). Off by default; only shows while a pet exists, and follows the same combat show/hide rules as the player bars. It has its own size and position but shares texture, text, colour and other appearance settings.
 - Bar texture: chosen from LibSharedMedia "statusbar" textures. The default "Blizzard" is the stock UI status bar texture. Textures registered by other addons (e.g. SharedMedia) appear in the dropdown automatically, each row previewing its own texture next to the name; the list refreshes when the panel is opened. If a texture pack registers after login, the bars pick up the change automatically without a reload.
+- Bar border: a border drawn around the health, power, stagger, and class power bars. The style is "Pixel" (the default, a 1px line that looks like the old black outline), "None", or any LibSharedMedia "border" entry. It has a size (1 to 5, and the border always sits just outside the bar), a colour, and an opacity. Above size 1 the gap between stacked bars, and between class power boxes, grows by 2 x (size - 1) so borders never cover a neighbouring bar above size 1; the "None" style adds nothing. Changes apply straight away without a reload, and a border pack that registers after login is picked up automatically. A saved `Border = false` from an older version becomes the "None" style once. Bar text is drawn above the borders.
 - Power tick (Classic clients only): a vertical marker sweeps across the power bar and restarts on every server regen tick (2 second cadence). Mana and energy only. The marker hides at full power, and for mana it hides while the five second rule is active and until the next real tick reveals the cadence. Energy ticks are recognised by the 20-energy tick amount (40 with Adrenaline Rush), so procs and refunds are ignored.
 - Class power: a row of pips, by default at the bottom of the display, for combo points, holy power, soul shards, chi, arcane charges, essence, and runes. On by default; per-spec visibility lets you hide it for specs that do not use the resource.
 
@@ -74,6 +75,9 @@ Pet Bar section:
 |---|---|---|
 | Texture | Blizzard | Dropdown of LibSharedMedia statusbar textures |
 | Background opacity | 1 | 0-1, step 0.05. Alpha of the dark background behind the health, power, stagger, and class power bars |
+| Border style | Pixel | Dropdown: None, Pixel, then LibSharedMedia "border" entries (LibSharedMedia's own None is not repeated) |
+| Border size | 1 | 1-5, step 1. Thickness of the border, drawn just outside the bar |
+| Colour (swatch) | Black, opacity 1 | Colour and opacity of the border |
 
 ### Shield subpanel
 
@@ -141,7 +145,6 @@ These exist in MiniResourceDisplayDB but have no options widget:
 | Font | Fonts\FRIZQT__.TTF | Bar text font |
 | FontFlags | OUTLINE | Font outline flags |
 | FontShadow | true | Drop shadow on bar text |
-| Border | true | 1px black outline around each bar |
 | Gap | 0 | Vertical gap between health and power bars |
 | Padding | 2 | Container padding around the bars |
 | HealthColor | 0,1,0 (green) | Health bar colour when class colour is off |
@@ -167,6 +170,7 @@ These exist in MiniResourceDisplayDB but have no options widget:
 - Pet bar not showing: "Show pet bar" must be on and you must currently have a pet. It also follows the combat visibility rules. The pet bar has no power bar by design.
 - No power tick marker: it exists on Classic clients only, and not on WoW Forever. It also hides at full power, and for mana it hides during the five second rule after spending mana and stays hidden until the next real regen tick is observed. Rage, focus and runic power never tick. `/mrd tick` prints what the detector currently sees.
 - Power tick marker seems out of sync: the cadence is inferred from observed regen gains, so it needs a tick or two to lock on after zoning or switching forms/power type. `/mrd tick` shows the recent gain intervals.
+- Border I want is not in the dropdown: only LibSharedMedia "border" entries appear. Border packs come from addons such as SharedMedia. Install one and reopen the settings panel; the list refreshes on open.
 - Texture I want is not in the dropdown: only LibSharedMedia "statusbar" textures appear. Install an addon that registers them (e.g. SharedMedia) and reopen the settings panel; the list refreshes on open.
 - No stagger bar: you must be a monk in the Brewmaster spec, "Show stagger" on the Stagger panel must be on, and you must have damage staggered. The panel only exists for monks on retail and Mists Classic.
 - No power cost shading: it only shows while hard-casting a spell that costs the same power the power bar is showing, so instant casts, channels, empowered casts, and spells that cost a different power do nothing. "Show power cost prediction" on the Power Cost panel must be on.

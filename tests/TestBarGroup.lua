@@ -1188,3 +1188,353 @@ fw.describe("Power cost prediction", function()
 		fw.eq(a, 0.4, "opacity")
 	end)
 end)
+
+fw.describe("Borders", function()
+	local PIXEL = "Interface\\Buttons\\WHITE8X8"
+
+	local function Login(saved)
+		_G.MiniResourceDisplayDB = saved
+
+		local context = harness.Load("MiniResourceDisplay")
+		harness.Login(context)
+
+		return context
+	end
+
+	local function FindBorders()
+		local borders = { FindHealthBar().Border, FindPowerBar().Border }
+
+		return borders
+	end
+
+	local function Point(border, index)
+		local point, _, _, x, y = border:GetPoint(index)
+
+		return point, x, y
+	end
+
+	fw.it("draws the thin black outline by default, on the first load", function()
+		Login(nil)
+
+		for _, border in ipairs(FindBorders()) do
+			local backdrop = border:GetBackdrop()
+
+			fw.eq(backdrop.edgeFile, PIXEL, "edge file")
+			fw.eq(backdrop.edgeSize, 1, "edge size")
+			fw.truthy(border:IsShown(), "shown")
+
+			local r, g, b, a = border:GetBackdropBorderColor()
+			fw.eq(r + g + b, 0, "black")
+			fw.eq(a, 1, "opaque")
+
+			local topLeft, tlx, tly = Point(border, 1)
+			local bottomRight, brx, bry = Point(border, 2)
+			fw.eq(topLeft, "TOPLEFT", "first point")
+			fw.eq(tlx, -1, "left")
+			fw.eq(tly, 1, "top")
+			fw.eq(bottomRight, "BOTTOMRIGHT", "second point")
+			fw.eq(brx, 1, "right")
+			fw.eq(bry, -1, "bottom")
+		end
+	end)
+
+	fw.it("has its saved colour and opacity on the first load, before any settings change", function()
+		Login({ BorderColor = { 0.1, 0.2, 0.3 }, BorderOpacity = 0.5 })
+
+		local r, g, b, a = FindHealthBar().Border:GetBackdropBorderColor()
+
+		fw.eq(r, 0.1, "red")
+		fw.eq(g, 0.2, "green")
+		fw.eq(b, 0.3, "blue")
+		fw.eq(a, 0.5, "opacity")
+	end)
+
+	fw.it("turns an old Border = false into the None style and drops the key", function()
+		Login({ Border = false })
+
+		fw.eq(_G.MiniResourceDisplayDB.BorderStyle, "None", "style")
+		fw.is_nil(_G.MiniResourceDisplayDB.Border, "old key")
+
+		for _, border in ipairs(FindBorders()) do
+			fw.falsy(border:IsShown(), "hidden")
+		end
+	end)
+
+	fw.it("drops an old Border = true without changing the style", function()
+		Login({ Border = true })
+
+		fw.eq(_G.MiniResourceDisplayDB.BorderStyle, "Pixel", "style")
+		fw.is_nil(_G.MiniResourceDisplayDB.Border, "old key")
+	end)
+
+	fw.it("draws a registered border file at the saved size after a Reload", function()
+		local context = Login(nil)
+		local lsm = LibStub("LibSharedMedia-3.0", true)
+		local path = "Interface\\AddOns\\Test\\Border.tga"
+
+		lsm:Register("border", "MiniResourceDisplay Test Border", path)
+
+		_G.MiniResourceDisplayDB.BorderStyle = "MiniResourceDisplay Test Border"
+		_G.MiniResourceDisplayDB.BorderSize = 5
+		context.Addon:Reload()
+
+		local backdrop = FindHealthBar().Border:GetBackdrop()
+
+		fw.eq(backdrop.edgeFile, path, "edge file")
+		fw.eq(backdrop.edgeSize, 5, "edge size")
+	end)
+
+	fw.it("keeps the colour when a Reload swaps the border file", function()
+		local context = Login({ BorderColor = { 0.4, 0.5, 0.6 } })
+
+		local lsm = LibStub("LibSharedMedia-3.0", true)
+		lsm:Register("border", "MiniResourceDisplay Swap Border", "Interface\\AddOns\\Test\\Swap.tga")
+
+		-- The client drops the colour whenever the backdrop is replaced.
+		local border = FindHealthBar().Border
+		local setBackdrop = border.SetBackdrop
+		border.SetBackdrop = function(self, backdrop)
+			setBackdrop(self, backdrop)
+			self.__backdropBorderColor = nil
+		end
+
+		_G.MiniResourceDisplayDB.BorderStyle = "MiniResourceDisplay Swap Border"
+		context.Addon:Reload()
+
+		local r, g, b = border:GetBackdropBorderColor()
+
+		fw.eq(r, 0.4, "red")
+		fw.eq(g, 0.5, "green")
+		fw.eq(b, 0.6, "blue")
+	end)
+
+	fw.it("draws the pixel line for a name that is not registered", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderStyle = "MiniResourceDisplay Never Registered Border"
+		context.Addon:Reload()
+
+		fw.eq(FindHealthBar().Border:GetBackdrop().edgeFile, PIXEL, "edge file")
+	end)
+
+	fw.it("extends outward by its size on every side, and applies the colour and opacity", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 4
+		_G.MiniResourceDisplayDB.BorderColor = { 0.7, 0.8, 0.9 }
+		_G.MiniResourceDisplayDB.BorderOpacity = 0.25
+		context.Addon:Reload()
+
+		local border = FindPowerBar().Border
+		local _, tlx, tly = Point(border, 1)
+		local _, brx, bry = Point(border, 2)
+
+		fw.eq(tlx, -4, "left")
+		fw.eq(tly, 4, "top")
+		fw.eq(brx, 4, "right")
+		fw.eq(bry, -4, "bottom")
+
+		local r, g, b, a = border:GetBackdropBorderColor()
+		fw.eq(r, 0.7, "red")
+		fw.eq(g, 0.8, "green")
+		fw.eq(b, 0.9, "blue")
+		fw.eq(a, 0.25, "opacity")
+	end)
+
+	fw.it("clamps a saved size that is out of range", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 99
+		context.Addon:Reload()
+
+		local border = FindHealthBar().Border
+		local _, tlx = Point(border, 1)
+
+		fw.eq(border:GetBackdrop().edgeSize, 5, "edge size")
+		fw.eq(tlx, -5, "left")
+	end)
+
+	fw.it("hides and shows every border as the style changes", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderStyle = "None"
+		context.Addon:Reload()
+
+		for _, border in ipairs(FindBorders()) do
+			fw.falsy(border:IsShown(), "hidden")
+		end
+
+		_G.MiniResourceDisplayDB.BorderStyle = "Pixel"
+		context.Addon:Reload()
+
+		for _, border in ipairs(FindBorders()) do
+			fw.truthy(border:IsShown(), "shown again")
+		end
+	end)
+
+	fw.it("restyles when a border pack registers late", function()
+		local context = Login(nil)
+		local lsm = LibStub("LibSharedMedia-3.0", true)
+		local name = "MiniResourceDisplay Late Border"
+		local path = "Interface\\AddOns\\Test\\LateBorder.tga"
+
+		_G.MiniResourceDisplayDB.BorderStyle = name
+		context.Addon:Reload()
+
+		fw.eq(FindHealthBar().Border:GetBackdrop().edgeFile, PIXEL, "before")
+
+		lsm:Register("border", name, path)
+		WowMock.RunTimers()
+
+		fw.eq(FindHealthBar().Border:GetBackdrop().edgeFile, path, "after")
+	end)
+
+	fw.it("puts the text frame above the borders", function()
+		Login(nil)
+
+		local container = FindContainer()
+		local textFrame
+
+		for _, frame in ipairs(WowMock.Frames) do
+			if frame:GetObjectType() == "Frame" and frame:GetParent() == container and frame:GetNumRegions() > 0 then
+				textFrame = frame
+				break
+			end
+		end
+
+		fw.not_nil(textFrame, "text frame")
+		fw.truthy(textFrame:GetFrameLevel() > FindHealthBar().Border:GetFrameLevel(), "above the health border")
+		fw.truthy(textFrame:GetFrameLevel() > FindPowerBar().Border:GetFrameLevel(), "above the power border")
+	end)
+
+	fw.it("puts the text frame above a class power box border", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local context = harness.Load("MiniResourceDisplay", { class = "ROGUE" })
+		_G.UnitPower = function() return 3 end
+		_G.UnitPowerMax = function() return 5 end
+		harness.Login(context)
+
+		local container = FindContainer()
+		local textFrame, box
+
+		for _, frame in ipairs(WowMock.Frames) do
+			if frame:GetObjectType() == "Frame" and frame:GetParent() == container and frame:GetNumRegions() > 0 then
+				textFrame = frame
+			elseif frame:GetObjectType() == "StatusBar" and frame:GetParent():GetParent() == container and frame.Border then
+				box = box or frame
+			end
+		end
+
+		fw.not_nil(textFrame, "text frame")
+		fw.not_nil(box, "class power box")
+		fw.truthy(textFrame:GetFrameLevel() > box.Border:GetFrameLevel(), "above the box border")
+	end)
+
+	fw.it("gives the pet bar the default outline", function()
+		Login({ ShowPetBar = true })
+
+		local pet = _G["MiniResourceDisplayPetFrame"]
+		local petBar
+
+		for _, frame in ipairs(WowMock.Frames) do
+			if petBar == nil and frame:GetObjectType() == "StatusBar" and frame:GetParent() == pet then
+				petBar = frame
+			end
+		end
+
+		fw.not_nil(petBar, "pet health bar")
+
+		local backdrop = petBar.Border:GetBackdrop()
+		fw.eq(backdrop.edgeFile, PIXEL, "edge file")
+		fw.eq(backdrop.edgeSize, 1, "edge size")
+		fw.truthy(petBar.Border:IsShown(), "shown")
+	end)
+end)
+
+fw.describe("Border gaps between rows", function()
+	local function Login(saved)
+		_G.MiniResourceDisplayDB = saved
+
+		local context = harness.Load("MiniResourceDisplay")
+		harness.Login(context)
+
+		return context
+	end
+
+	---How far below the health bar the power row starts.
+	local function RowGap()
+		local _, _, _, _, y = FindPowerBar():GetPoint(1)
+
+		return -y
+	end
+
+	fw.it("leaves the default layout unchanged at size 1", function()
+		Login(nil)
+
+		fw.eq(RowGap(), 0, "gap")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT, "container height")
+	end)
+
+	fw.it("adds nothing to a spacing the user set, at size 1", function()
+		Login({ Gap = 3 })
+
+		fw.eq(RowGap(), 3, "gap")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT + 3, "container height")
+	end)
+
+	fw.it("widens the gap at size 5 so the borders stay clear of the neighbour", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 5
+		context.Addon:Reload()
+
+		fw.eq(RowGap(), 8, "gap")
+		fw.truthy(RowGap() >= FindHealthBar().Border:GetBackdrop().edgeSize, "border fits in the gap")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT + 8, "container height")
+	end)
+
+	fw.it("adds nothing for the None style", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 5
+		_G.MiniResourceDisplayDB.BorderStyle = "None"
+		context.Addon:Reload()
+
+		fw.eq(RowGap(), 0, "gap")
+		fw.eq(FindContainer():GetHeight(), DEFAULT_HEIGHT, "container height")
+	end)
+
+	fw.it("counts only the shown rows when the order puts class power first", function()
+		_G.MiniResourceDisplayDB = {
+			BarOrder = { "ClassPower", "Health", "Power", "Stagger" },
+			ShowPower = false,
+			BorderSize = 5,
+		}
+
+		local context = harness.Load("MiniResourceDisplay", { class = "ROGUE" })
+		_G.UnitPower = function() return 3 end
+		_G.UnitPowerMax = function() return 5 end
+		harness.Login(context)
+
+		-- Health and class power, one gap of 8 between them, and the padding.
+		fw.eq(FindContainer():GetHeight(), 15 + 10 + 8 + 2 * 2, "container height")
+	end)
+
+	fw.it("keeps an old centred position converting from the height it had in 2.9.0", function()
+		_G.MiniResourceDisplayDB = {
+			Point = "CENTER",
+			RelativeTo = "UIParent",
+			RelativePoint = "CENTER",
+			X = 0,
+			Y = -140,
+			BorderSize = 5,
+		}
+
+		local context = harness.Load("MiniResourceDisplay")
+		harness.Login(context)
+
+		fw.eq(MiniResourceDisplayDB.Point, "TOP", "anchored by the top")
+		fw.eq(MiniResourceDisplayDB.Y, -140 + DEFAULT_HEIGHT / 2, "converted with the old height")
+	end)
+end)

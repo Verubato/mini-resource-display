@@ -47,6 +47,7 @@ local function BuildContext(loadOptions)
 		Slider = Spy(framework, "Slider", order),
 		Button = Spy(framework, "Button", order),
 		ColorSwatch = Spy(framework, "ColorSwatch", order),
+		Dropdown = Spy(framework, "Dropdown", order),
 	}
 
 	harness.Login(context)
@@ -81,8 +82,8 @@ local function FindHeader(calls, title)
 	return nil
 end
 
----The Texture control is the panel's only modern dropdown, so its menu generator is the one
----frame in WowMock.Frames that carries one.
+---The Texture control is created before any other dropdown, so the first frame in WowMock.Frames
+---that carries a menu generator is its own.
 ---@return table?
 local function FindTextureDropdown()
 	for _, frame in ipairs(WowMock.Frames) do
@@ -185,6 +186,107 @@ fw.describe("Background opacity", function()
 		FindSlider(spies).SetValue(1.5)
 
 		fw.eq(MiniResourceDisplayDB.BackgroundOpacity, 1, "saved opacity")
+	end)
+end)
+
+fw.describe("Border settings", function()
+	local function FindSlider(spies, label)
+		for _, options in ipairs(spies.Slider) do
+			if options.LabelText == label then
+				return options
+			end
+		end
+	end
+
+	local function FindDropdown(spies)
+		for _, options in ipairs(spies.Dropdown) do
+			if options.LabelText == "Border style" then
+				return options
+			end
+		end
+	end
+
+	fw.it("puts the style dropdown on the Look & Feel page", function()
+		local _, spies = BuildContext()
+		local options = FindDropdown(spies)
+
+		fw.not_nil(options, "border style dropdown")
+		fw.eq(options.Parent.name, "Look & Feel", "dropdown panel")
+	end)
+
+	fw.it("lists None and Pixel first, with LibSharedMedia's own None dropped", function()
+		local _, spies = BuildContext()
+		local lsm = LibStub("LibSharedMedia-3.0", true)
+
+		lsm:Register("border", "None", "")
+		lsm:Register("border", "MiniResourceDisplay Listed Border", "Interface\\AddOns\\Test\\Listed.tga")
+
+		-- Items are filled again each time the page opens.
+		local options = FindDropdown(spies)
+		options.Parent:Hide()
+		options.Parent:Show()
+
+		local items = options.Items
+		local noneCount = 0
+
+		for _, name in ipairs(items) do
+			if name == "None" then
+				noneCount = noneCount + 1
+			end
+		end
+
+		fw.eq(items[1], "None", "first")
+		fw.eq(items[2], "Pixel", "second")
+		fw.eq(noneCount, 1, "None appears once")
+
+		local found = false
+		for _, name in ipairs(items) do
+			found = found or name == "MiniResourceDisplay Listed Border"
+		end
+
+		fw.truthy(found, "a registered border is listed")
+	end)
+
+	fw.it("sets the saved style and restyles the bars", function()
+		local _, spies = BuildContext()
+
+		FindDropdown(spies).SetValue("None")
+
+		fw.eq(_G.MiniResourceDisplayDB.BorderStyle, "None", "saved")
+		fw.falsy(FindHealthBar().Border:IsShown(), "hidden without a reload")
+	end)
+
+	fw.it("clamps the size to 1 to 5", function()
+		local _, spies = BuildContext()
+		local options = FindSlider(spies, "Border size")
+
+		options.SetValue(99)
+		fw.eq(_G.MiniResourceDisplayDB.BorderSize, 5, "high")
+
+		options.SetValue(0)
+		fw.eq(_G.MiniResourceDisplayDB.BorderSize, 1, "low")
+	end)
+
+	fw.it("saves the swatch colour and opacity", function()
+		local _, spies = BuildContext()
+		local swatch
+
+		for _, options in ipairs(spies.ColorSwatch) do
+			if options.Parent.name == "Look & Feel" then
+				swatch = options
+			end
+		end
+
+		fw.not_nil(swatch, "swatch")
+
+		swatch.SetValue(0.1, 0.2, 0.3, 0.5)
+
+		fw.eq(_G.MiniResourceDisplayDB.BorderColor[2], 0.2, "green")
+		fw.eq(_G.MiniResourceDisplayDB.BorderOpacity, 0.5, "opacity")
+
+		local r, _, _, a = swatch.GetValue()
+		fw.eq(r, 0.1, "read back red")
+		fw.eq(a, 0.5, "read back opacity")
 	end)
 end)
 

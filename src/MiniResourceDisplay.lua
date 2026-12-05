@@ -100,10 +100,12 @@ end
 local function RefreshTextures()
 	if playerGroup then
 		playerGroup:UpdateTextures()
+		playerGroup:UpdateBorders()
 	end
 
 	if petGroup then
 		petGroup:UpdateTextures()
+		petGroup:UpdateBorders()
 	end
 end
 
@@ -140,22 +142,90 @@ local function EnsureMediaSubscription()
 	LSM.RegisterCallback(addon, "LibSharedMedia_SetGlobal", QueueTextureRefresh)
 end
 
-local function AddBlackOutline(frame)
-	local outline = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-	outline:SetPoint("TOPLEFT", frame, -1, 1)
-	outline:SetPoint("BOTTOMRIGHT", frame, 1, -1)
+-- At size 1 this draws a 1px outline.
+local PIXEL_BORDER = "Interface\\Buttons\\WHITE8X8"
+
+local BORDER_LEVEL_OFFSET = 10
+
+-- Above a class power box's border, the highest frame in a group.
+local TEXT_FRAME_LEVEL = BORDER_LEVEL_OFFSET + 4
+
+---An unregistered name draws the pixel line until the media callback restyles it.
+local function GetConfiguredBorder()
+	local style = db.BorderStyle
+
+	if style == "None" then
+		return nil
+	end
+
+	if style == "Pixel" or not LSM then
+		return PIXEL_BORDER
+	end
+
+	return LSM:Fetch("border", style, true) or PIXEL_BORDER
+end
+
+local function GetBorderSize()
+	return mini:ClampInt(db.BorderSize, 1, 5, 1)
+end
+
+---Borders reach their size outside each bar, so two neighbours need twice that between them.
+---Size 1 adds nothing, so the default outline keeps its layout.
+local function GetBorderGapExtra()
+	if not GetConfiguredBorder() then
+		return 0
+	end
+
+	return 2 * (GetBorderSize() - 1)
+end
+
+local function CreateBorder(frame)
+	local border = CreateFrame("Frame", nil, frame, "BackdropTemplate")
 
 	local lvl = frame.GetFrameLevel and frame:GetFrameLevel() or 0
-	outline:SetFrameLevel(lvl + 10)
+	border:SetFrameLevel(lvl + BORDER_LEVEL_OFFSET)
 
-	outline:SetBackdrop({
-		edgeFile = "Interface\\Buttons\\WHITE8X8",
-		edgeSize = 1,
+	frame.Border = border
+
+	return border
+end
+
+local function ApplyBorder(frame)
+	local border = frame.Border
+
+	if not border then
+		return
+	end
+
+	local edgeFile = GetConfiguredBorder()
+
+	if not edgeFile then
+		border:Hide()
+		return
+	end
+
+	local size = GetBorderSize()
+
+	-- Extending by the size keeps the edge just outside the bar, so it never covers it.
+	border:ClearAllPoints()
+	border:SetPoint("TOPLEFT", frame, -size, size)
+	border:SetPoint("BOTTOMRIGHT", frame, size, -size)
+
+	border:SetBackdrop({
+		edgeFile = edgeFile,
+		edgeSize = size,
 	})
 
-	outline:SetBackdropBorderColor(0, 0, 0, 1)
+	-- A new backdrop drops the colour, so it goes on after.
+	local color = db.BorderColor
+	border:SetBackdropBorderColor(
+		(color and color[1]) or 0,
+		(color and color[2]) or 0,
+		(color and color[3]) or 0,
+		db.BorderOpacity or 1
+	)
 
-	return outline
+	border:Show()
 end
 
 local function CreateBackground(statusBar)
@@ -470,7 +540,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 
 		local pad = db.Padding or 0
-		local gap = db.Gap or 0
+		local baseGap = db.Gap or 0
+		local gap = baseGap + GetBorderGapExtra()
 		local w = (not self.hasPower and db.PetWidth) or db.Width or 150
 		local h = (not self.hasPower and db.PetHeight) or db.Height or 15
 
@@ -501,7 +572,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 			if legacyRows > 0 then
 				local legacyRowHeight = rowHeight - (showStagger and staggerHeight or 0)
-				self.legacyLayoutHeight = legacyRowHeight + ((legacyRows - 1) * gap) + pad * 2
+				self.legacyLayoutHeight = legacyRowHeight + ((legacyRows - 1) * baseGap) + pad * 2
 			else
 				self.legacyLayoutHeight = totalHeight
 			end
@@ -788,6 +859,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		end
 
 		box = CreateFrame("StatusBar", nil, self.classPowerRow)
+		box:SetFrameLevel((self.classPowerRow:GetFrameLevel() or 0) + 1)
 		box.Background = CreateBackground(box)
 		box.Background:SetTexture(GetConfiguredTexture())
 		box:SetStatusBarTexture(GetConfiguredTexture())
@@ -798,9 +870,8 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			texture:SetVertTile(false)
 		end
 
-		if db.Border then
-			box.Outline = AddBlackOutline(box)
-		end
+		CreateBorder(box)
+		ApplyBorder(box)
 
 		self.classPowerBoxes[index] = box
 
@@ -809,9 +880,9 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 
 	---The last box is also anchored to the row's right edge so rounding never leaves a ragged end.
 	function group:LayoutClassPowerBoxes(n)
-		local spacing = db.ClassPower.Spacing or 0
+		local spacing = (db.ClassPower.Spacing or 0) + GetBorderGapExtra()
 		local rowWidth = db.Width or 150
-		local boxWidth = math.floor((rowWidth - (n - 1) * spacing) / n)
+		local boxWidth = math.max(1, math.floor((rowWidth - (n - 1) * spacing) / n))
 
 		for i = 1, n do
 			local box = self:GetClassPowerBox(i)
@@ -1433,19 +1504,13 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		self.overshieldBar:SetFrameLevel(baseLevel + 3)
 		self.regularAbsorbBar:SetFrameLevel(baseLevel + 3)
 
-		if db.Border then
-			self.healthBar.Outline = AddBlackOutline(self.healthBar)
-			if self.powerBar then
-				self.powerBar.Outline = AddBlackOutline(self.powerBar)
-			end
-			if self.staggerBar then
-				self.staggerBar.Outline = AddBlackOutline(self.staggerBar)
-			end
-		end
+		CreateBorder(self.healthBar)
+		if self.powerBar then CreateBorder(self.powerBar) end
+		if self.staggerBar then CreateBorder(self.staggerBar) end
 
-		-- Text frame above all bars so font strings aren't covered by regularAbsorbBar
+		-- Text frame sits above the bars and their borders
 		local textFrame = CreateFrame("Frame", nil, self.container)
-		textFrame:SetFrameLevel(baseLevel + 4)
+		textFrame:SetFrameLevel(baseLevel + TEXT_FRAME_LEVEL)
 
 		self.healthText = textFrame:CreateFontString(nil, "OVERLAY")
 		self.healthText:SetPoint("CENTER", self.healthBar, "CENTER", 0, 0)
@@ -1463,6 +1528,24 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		self:UpdateFonts()
 	end
 
+	function group:UpdateBorders()
+		ApplyBorder(self.healthBar)
+
+		if self.powerBar then
+			ApplyBorder(self.powerBar)
+		end
+
+		if self.staggerBar then
+			ApplyBorder(self.staggerBar)
+		end
+
+		if self.classPowerBoxes then
+			for _, box in ipairs(self.classPowerBoxes) do
+				ApplyBorder(box)
+			end
+		end
+	end
+
 	function group:Reload()
 		-- A settings change can move Width, Spacing or the class power Height without changing
 		-- the box count, so the cache that skips re-layout on an unchanged count can't be trusted here.
@@ -1478,6 +1561,7 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 		self:UpdatePower()
 		self:UpdateClassPower()
 		self:UpdateTextures()
+		self:UpdateBorders()
 		self:UpdateFonts()
 	end
 

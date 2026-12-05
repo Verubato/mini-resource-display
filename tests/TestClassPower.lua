@@ -844,3 +844,133 @@ fw.describe("ClassPower - config panel", function()
 		fw.truthy(first.GetValue(), "reset brings the entry back to shown")
 	end)
 end)
+
+fw.describe("ClassPower - borders", function()
+	local function Login(saved)
+		_G.MiniResourceDisplayDB = saved
+
+		local context = harness.Load("MiniResourceDisplay", { class = "ROGUE" })
+		_G.UnitPower = function() return 3 end
+		_G.UnitPowerMax = function() return 5 end
+		harness.Login(context)
+
+		return context
+	end
+
+	local function Boxes()
+		return FindClassPowerBoxes(FindClassPowerRow(FindContainer()))
+	end
+
+	fw.it("gives each box the configured border on the first load", function()
+		Login({ BorderStyle = "None" })
+
+		fw.eq(#Boxes(), 5, "boxes")
+
+		for _, box in ipairs(Boxes()) do
+			fw.falsy(box.Border:IsShown(), "hidden")
+		end
+	end)
+
+	fw.it("gives a box created after the style changed the new style", function()
+		local context = Login(nil)
+
+		fw.eq(#Boxes(), 5, "boxes")
+
+		_G.MiniResourceDisplayDB.BorderSize = 3
+		_G.MiniResourceDisplayDB.BorderColor = { 0.3, 0.2, 0.1 }
+		_G.UnitPowerMax = function() return 6 end
+		context.Addon:Reload()
+
+		local boxes = Boxes()
+		fw.eq(#boxes, 6, "grew to six boxes")
+
+		for _, box in ipairs(boxes) do
+			fw.eq(box.Border:GetBackdrop().edgeSize, 3, "edge size")
+
+			local r, g, b = box.Border:GetBackdropBorderColor()
+			fw.eq(r, 0.3, "red")
+			fw.eq(g, 0.2, "green")
+			fw.eq(b, 0.1, "blue")
+		end
+	end)
+
+	fw.it("styles a box that appears mid-fight without waiting for a Reload", function()
+		Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 4
+		_G.UnitPowerMax = function() return 6 end
+		WowMock.FireEvent("UNIT_MAXPOWER", "player")
+
+		local boxes = Boxes()
+		fw.eq(#boxes, 6, "grew to six boxes")
+		fw.eq(boxes[6].Border:GetBackdrop().edgeSize, 4, "new box edge size")
+	end)
+
+	fw.it("hides every box border when the style becomes None", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderStyle = "None"
+		context.Addon:Reload()
+
+		for _, box in ipairs(Boxes()) do
+			fw.falsy(box.Border:IsShown(), "hidden")
+		end
+	end)
+end)
+
+fw.describe("ClassPower - border gaps", function()
+	local function Login(saved)
+		_G.MiniResourceDisplayDB = saved
+
+		local context = harness.Load("MiniResourceDisplay", { class = "ROGUE" })
+		_G.UnitPower = function() return 3 end
+		_G.UnitPowerMax = function() return 5 end
+		harness.Login(context)
+
+		return context
+	end
+
+	---The spacing the second box sits at from the first.
+	local function BoxSpacing()
+		local boxes = FindClassPowerBoxes(FindClassPowerRow(FindContainer()))
+		local _, _, _, x = boxes[2]:GetPoint(1)
+
+		return x
+	end
+
+	fw.it("keeps the spacing unchanged at size 1", function()
+		Login(nil)
+
+		fw.eq(BoxSpacing(), 2, "spacing")
+	end)
+
+	fw.it("widens the spacing at size 5 so neighbouring borders stay clear", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 5
+		context.Addon:Reload()
+
+		fw.eq(BoxSpacing(), 10, "spacing")
+	end)
+
+	fw.it("adds nothing for the None style", function()
+		local context = Login(nil)
+
+		_G.MiniResourceDisplayDB.BorderSize = 5
+		_G.MiniResourceDisplayDB.BorderStyle = "None"
+		context.Addon:Reload()
+
+		fw.eq(BoxSpacing(), 2, "spacing")
+	end)
+
+	fw.it("never gives a box a width below 1 when the spacing leaves no room", function()
+		Login({ Width = 100, BorderSize = 5, ClassPower = { Spacing = 10 } })
+		_G.UnitPowerMax = function() return 7 end
+		WowMock.FireEvent("UNIT_MAXPOWER", "player")
+
+		local boxes = FindClassPowerBoxes(FindClassPowerRow(FindContainer()))
+
+		fw.eq(#boxes, 7, "boxes")
+		fw.eq(boxes[1]:GetWidth(), 1, "box width")
+	end)
+end)

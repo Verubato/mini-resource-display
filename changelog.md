@@ -6,6 +6,8 @@ Added a Background opacity slider to make the dark bar backgrounds see-through. 
 
 Added a power cost prediction that shades the mana, energy, or other power your current cast will spend on the power bar. It is on by default and has its own Power Cost settings page.
 
+Added border styles from LibSharedMedia, with size and colour settings on the Look & Feel page. The default stays the thin black outline.
+
 ## 2.11.0
 
 Added a Bar Order settings page to choose the order the health, power, stagger, and class power bars stack in.

@@ -49,7 +49,10 @@ local dbDefaults = {
 	-- A LibSharedMedia name, not a texture path: the dropdown lists names, and anything else
 	-- has no entry to match so it shows the raw value instead.
 	Texture = "Blizzard",
-	Border = true,
+	BorderStyle = "Pixel",
+	BorderSize = 1,
+	BorderColor = { 0, 0, 0 },
+	BorderOpacity = 1,
 	BackgroundOpacity = 1,
 
 	HealthColor = { 0, 1, 0 },
@@ -210,6 +213,27 @@ local function GetTexturesList()
 	return list
 end
 
+---Our own "None" and "Pixel" lead the list, so LibSharedMedia's entries of the same names are dropped.
+---@return string[]
+local function GetBordersList()
+	local list = { "None", "Pixel" }
+
+	if not LSM then
+		return list
+	end
+
+	local names = LSM:List("border")
+	table.sort(names)
+
+	for _, name in ipairs(names) do
+		if name ~= "None" and name ~= "Pixel" then
+			list[#list + 1] = name
+		end
+	end
+
+	return list
+end
+
 ---A global statusbar override would make every row draw the same file, so this reads the
 ---media table straight.
 ---@param value string
@@ -251,6 +275,13 @@ function M:Init()
 		db.Shield = db.Overshield
 		db.Overshield = nil
 	end
+
+	-- Migrate the old Border toggle, which the border style replaced.
+	if db.Border == false then
+		db.BorderStyle = "None"
+	end
+
+	db.Border = nil
 
 	-- Migrate the old texture default, which stored a path where a LibSharedMedia name belongs.
 	-- Only ever reachable as the default, since the dropdown offers names alone.
@@ -550,7 +581,7 @@ function M:Init()
 	local lookHeader = mini:PanelHeader({
 		Parent = lookPanel,
 		Title = "Look & Feel",
-		Description = "Configure the texture and background of the bars.",
+		Description = "Configure the texture, background, and border of the bars.",
 		Gap = 6,
 		Divider = "Settings",
 	})
@@ -590,9 +621,88 @@ function M:Init()
 
 	backgroundOpacitySlider.Slider:SetPoint("TOPLEFT", textureDdl.Label, "BOTTOMLEFT", 0, -verticalSpacing * 6)
 
+	local borderDivider = mini:Divider({
+		Parent = lookPanel,
+		Text = "Border",
+	})
+
+	borderDivider:SetPoint("TOP", backgroundOpacitySlider.Slider, "BOTTOM", 0, -verticalSpacing)
+	borderDivider:SetPoint("LEFT", lookPanel, "LEFT")
+	borderDivider:SetPoint("RIGHT", lookPanel, "RIGHT", -horizontalSpacing, 0)
+
+	local borderItems = GetBordersList()
+
+	local borderDdl = mini:Dropdown({
+		Parent = lookPanel,
+		Width = columnStep * 2,
+		LabelText = "Border style",
+		Items = borderItems,
+		GetValue = function()
+			return db.BorderStyle
+		end,
+		SetValue = function(value)
+			db.BorderStyle = value
+			addon:Reload()
+		end,
+	})
+
+	borderDdl.Label:SetPoint("TOPLEFT", borderDivider, "BOTTOMLEFT", 0, -verticalSpacing)
+
+	local borderSizeSlider = mini:Slider({
+		Parent = lookPanel,
+		Min = 1,
+		Max = 5,
+		Step = 1,
+		Width = sliderWidth,
+		LabelText = "Border size",
+		GetValue = function()
+			return db.BorderSize
+		end,
+		SetValue = function(value)
+			db.BorderSize = mini:ClampInt(value, 1, 5, dbDefaults.BorderSize)
+			addon:Reload()
+		end,
+	})
+
+	borderSizeSlider.Slider:SetPoint("TOPLEFT", borderDdl.Label, "BOTTOMLEFT", 0, -verticalSpacing * 4)
+
+	local borderSwatch = mini:ColorSwatch({
+		Parent = lookPanel,
+		LabelText = "Colour",
+		Tooltip = "Click to change colour and opacity",
+		Size = 24,
+		GetValue = function()
+			local c = db.BorderColor
+			return c[1] or 0, c[2] or 0, c[3] or 0, db.BorderOpacity or 1
+		end,
+		SetValue = function(r, g, b, a)
+			db.BorderColor[1] = r
+			db.BorderColor[2] = g
+			db.BorderColor[3] = b
+			db.BorderOpacity = a
+		end,
+		OnChange = function()
+			addon:Reload()
+		end,
+	})
+
+	borderSwatch.Label:ClearAllPoints()
+	borderSwatch.Label:SetPoint("TOPLEFT", borderSizeSlider.Slider, "BOTTOMLEFT", 0, -verticalSpacing)
+	borderSwatch:SetPoint("LEFT", borderSwatch.Label, "RIGHT", 8, 0)
+
+	local borderSwatchHint = lookPanel:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+	borderSwatchHint:SetPoint("LEFT", borderSwatch, "RIGHT", 8, 0)
+	borderSwatchHint:SetText("Click to change colour and opacity")
+
 	lookPanel:HookScript("OnShow", function()
 		-- refresh the items
 		textureDdl:MiniRefresh()
+		for i, name in ipairs(GetBordersList()) do
+			borderItems[i] = name
+		end
+
+		borderDdl:MiniRefresh()
+		borderSwatch:MiniRefresh()
 	end)
 
 	-- Shield subcategory

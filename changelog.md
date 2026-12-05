@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Added a Background opacity slider to make the dark bar backgrounds see-through. The Texture setting moved to the new Look & Feel settings page.
+
 ## 2.11.0
 
 Added a Bar Order settings page to choose the order the health, power, stagger, and class power bars stack in.

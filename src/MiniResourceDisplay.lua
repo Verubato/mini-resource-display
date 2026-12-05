@@ -162,7 +162,7 @@ local function SetBarColor(bar, r, g, b)
 	bar:SetStatusBarColor(r, g, b, 1)
 
 	if bar.Background then
-		bar.Background:SetVertexColor(0.1, 0.1, 0.1, 1.0)
+		bar.Background:SetVertexColor(0.1, 0.1, 0.1, db.BackgroundOpacity or 1)
 	end
 end
 

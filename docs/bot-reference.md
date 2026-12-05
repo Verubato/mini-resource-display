@@ -67,11 +67,12 @@ Pet Bar section:
 | Width | 150 | 100-400, step 10 |
 | Height | 15 | 8-50, step 1 |
 
-Look & Feel section:
+### Look & Feel subpanel
 
-| Option | Default | Notes |
+| Option | Default | What it does |
 |---|---|---|
 | Texture | Blizzard | Dropdown of LibSharedMedia statusbar textures |
+| Background opacity | 1 | 0-1, step 0.05. Alpha of the dark background behind the health, power, stagger, and class power bars |
 
 ### Shield subpanel
 

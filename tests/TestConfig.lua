@@ -152,6 +152,41 @@ fw.describe("Config panel: Misc tab", function()
 	end)
 end)
 
+fw.describe("Background opacity", function()
+	local function FindSlider(spies)
+		for _, options in ipairs(spies.Slider) do
+			if options.LabelText == "Background opacity" then
+				return options
+			end
+		end
+	end
+
+	fw.it("puts the slider on the Look & Feel page", function()
+		local _, spies = BuildContext()
+		local options = FindSlider(spies)
+
+		fw.not_nil(options, "background opacity slider")
+		fw.eq(options.Parent.name, "Look & Feel", "slider panel")
+	end)
+
+	fw.it("sets the alpha of the bar backgrounds", function()
+		local _, spies = BuildContext()
+
+		FindSlider(spies).SetValue(0.4)
+
+		local _, _, _, alpha = FindHealthBar().Background:GetVertexColor()
+		fw.eq(alpha, 0.4, "health bar background alpha")
+	end)
+
+	fw.it("clamps the saved value to 1", function()
+		local _, spies = BuildContext()
+
+		FindSlider(spies).SetValue(1.5)
+
+		fw.eq(MiniResourceDisplayDB.BackgroundOpacity, 1, "saved opacity")
+	end)
+end)
+
 fw.describe("Config panel: reset to defaults", function()
 	fw.it("puts the reset button on the main header instead of a hand-rolled one", function()
 		local context, spies = BuildContext()

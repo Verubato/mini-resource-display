@@ -50,6 +50,7 @@ local dbDefaults = {
 	-- has no entry to match so it shows the raw value instead.
 	Texture = "Blizzard",
 	Border = true,
+	BackgroundOpacity = 1,
 
 	HealthColor = { 0, 1, 0 },
 	PowerColor = { 0.2, 0.6, 1.0 },
@@ -534,8 +535,21 @@ function M:Init()
 
 	petHeightSlider.Slider:SetPoint("LEFT", petWidthSlider.Slider, "RIGHT", horizontalSpacing, 0)
 
+	local lookPanel = CreateFrame("Frame")
+	lookPanel.name = "Look & Feel"
+	mini:AddSubCategory(category, lookPanel)
+	panels[#panels + 1] = lookPanel
+
+	local lookHeader = mini:PanelHeader({
+		Parent = lookPanel,
+		Title = "Look & Feel",
+		Description = "Configure the texture and background of the bars.",
+		Gap = 6,
+		Divider = "Settings",
+	})
+
 	local textureDdl = mini:Dropdown({
-		Parent = panel,
+		Parent = lookPanel,
 		Width = columnStep * 2,
 		LabelText = "Texture",
 		Items = GetTexturesList(),
@@ -549,18 +563,27 @@ function M:Init()
 		GetText = TextureLabel,
 	})
 
-	local textureDivider = mini:Divider({
-		Parent = panel,
-		Text = "Look & Feel",
+	textureDdl.Label:SetPoint("TOPLEFT", lookHeader.Anchor, "BOTTOMLEFT", 0, -verticalSpacing)
+
+	local backgroundOpacitySlider = mini:Slider({
+		Parent = lookPanel,
+		Min = 0,
+		Max = 1,
+		Step = 0.05,
+		Width = sliderWidth,
+		LabelText = "Background opacity",
+		GetValue = function()
+			return db.BackgroundOpacity or 1
+		end,
+		SetValue = function(value)
+			db.BackgroundOpacity = math.max(0, math.min(1, value))
+			addon:Reload()
+		end,
 	})
 
-	textureDivider:SetPoint("TOP", petWidthSlider.Slider, "BOTTOM", 0, -verticalSpacing)
-	textureDivider:SetPoint("LEFT", panel, "LEFT")
-	textureDivider:SetPoint("RIGHT", panel, "RIGHT", -horizontalSpacing, 0)
+	backgroundOpacitySlider.Slider:SetPoint("TOPLEFT", textureDdl.Label, "BOTTOMLEFT", 0, -verticalSpacing * 6)
 
-	textureDdl.Label:SetPoint("TOPLEFT", textureDivider, "BOTTOMLEFT", 0, -verticalSpacing * 2)
-
-	panel:HookScript("OnShow", function()
+	lookPanel:HookScript("OnShow", function()
 		-- refresh the items
 		textureDdl:MiniRefresh()
 	end)

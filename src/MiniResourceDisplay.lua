@@ -469,66 +469,38 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			end
 		end
 
-		self.healthBar:ClearAllPoints()
-		self.healthBar:SetHeight(h)
-		self.healthBar:SetShown(showHealth)
+		local barRows = {
+			{ Key = "Health", Frame = self.healthBar, Height = h, Shown = showHealth },
+			{ Key = "Power", Frame = self.powerBar, Height = h, Shown = showPower },
+			{ Key = "Stagger", Frame = self.staggerBar, Height = staggerHeight, Shown = showStagger },
+			{ Key = "ClassPower", Frame = self.classPowerRow, Height = cpHeight, Shown = showClassPower },
+		}
+		local rowByKey = {}
 
-		if self.powerBar then
-			self.powerBar:ClearAllPoints()
-			self.powerBar:SetHeight(h)
-			self.powerBar:SetShown(showPower)
-		end
-
-		if showHealth then
-			self.healthBar:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
-			self.healthBar:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
-		end
-
-		if self.powerBar then
-			if showHealth and showPower then
-				self.powerBar:SetPoint("TOPLEFT", self.healthBar, "BOTTOMLEFT", 0, -gap)
-				self.powerBar:SetPoint("TOPRIGHT", self.healthBar, "BOTTOMRIGHT", 0, -gap)
-			elseif showPower then
-				self.powerBar:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
-				self.powerBar:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
+		for _, row in ipairs(barRows) do
+			if row.Frame then
+				row.Frame:ClearAllPoints()
+				row.Frame:SetHeight(row.Height)
+				row.Frame:SetShown(row.Shown)
+				rowByKey[row.Key] = row
 			end
 		end
 
-		if self.staggerBar then
-			self.staggerBar:ClearAllPoints()
-			self.staggerBar:SetHeight(staggerHeight)
-			self.staggerBar:SetShown(showStagger)
+		local previous
 
-			if showStagger then
-				local anchor = (showPower and self.powerBar) or (showHealth and self.healthBar)
+		for _, key in ipairs(db.BarOrder) do
+			local row = rowByKey[key]
 
-				if anchor then
-					self.staggerBar:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -gap)
-					self.staggerBar:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -gap)
+			if row and row.Shown then
+				if previous then
+					row.Frame:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -gap)
+					row.Frame:SetPoint("TOPRIGHT", previous, "BOTTOMRIGHT", 0, -gap)
 				else
-					self.staggerBar:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
-					self.staggerBar:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
+					row.Frame:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
+					row.Frame:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
 				end
-			end
-		end
 
-		if self.classPowerRow then
-			self.classPowerRow:ClearAllPoints()
-			self.classPowerRow:SetHeight(cpHeight)
-			self.classPowerRow:SetShown(showClassPower)
-
-			if showClassPower then
-				local anchor = (showStagger and self.staggerBar)
-					or (showPower and self.powerBar)
-					or (showHealth and self.healthBar)
-
-				if anchor then
-					self.classPowerRow:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -gap)
-					self.classPowerRow:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -gap)
-				else
-					self.classPowerRow:SetPoint("TOPLEFT", self.container, "TOPLEFT", pad, -pad)
-					self.classPowerRow:SetPoint("TOPRIGHT", self.container, "TOPRIGHT", -pad, -pad)
-				end
+				previous = row.Frame
 			end
 		end
 

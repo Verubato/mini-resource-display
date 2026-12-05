@@ -871,3 +871,64 @@ fw.describe("Stagger bar", function()
 		fw.truthy(_G.issecretvalue(text:GetText()), "the amount went to the text, not a percentage")
 	end)
 end)
+
+fw.describe("Bar order", function()
+	fw.it("stacks the shown bars in the saved order from the top edge", function()
+		local context = LoginWithStagger("MONK", BREWMASTER, 40)
+		local db = _G.MiniResourceDisplayDB
+		local container = FindContainer()
+		local top = TopEdge(container)
+		local height = container:GetHeight()
+
+		db.BarOrder = { "Stagger", "Power", "Health", "ClassPower" }
+		context.Addon:Reload()
+
+		local stagger = FindStaggerBar()
+		local power = FindPowerBar()
+		local health = FindHealthBar()
+
+		local point, relativeTo, relativePoint, x, y = stagger:GetPoint(1)
+		fw.eq(point, "TOPLEFT", "stagger point")
+		fw.truthy(relativeTo == container, "stagger on the container")
+		fw.eq(relativePoint, "TOPLEFT", "stagger at the top")
+		fw.eq(x, db.Padding, "stagger inset by the padding")
+		fw.eq(y, -db.Padding, "stagger inset by the padding")
+
+		local _, powerAnchor, powerPoint, _, powerY = power:GetPoint(1)
+		fw.truthy(powerAnchor == stagger, "power under stagger")
+		fw.eq(powerPoint, "BOTTOMLEFT", "power below it")
+		fw.eq(powerY, -db.Gap, "one gap down")
+
+		_, relativeTo = health:GetPoint(1)
+		fw.truthy(relativeTo == power, "health under power")
+
+		fw.eq(container:GetHeight(), height, "same height")
+		fw.eq(TopEdge(container), top, "top edge did not move")
+
+		db.BarOrder = { "Health", "Power", "Stagger", "ClassPower" }
+		context.Addon:Reload()
+	end)
+
+	fw.it("closes the gap a hidden bar leaves", function()
+		local context = LoginWithStagger("MONK", BREWMASTER, 40)
+		local db = _G.MiniResourceDisplayDB
+
+		db.BarOrder = { "Stagger", "Health", "Power", "ClassPower" }
+		db.ShowHealth = false
+		context.Addon:Reload()
+
+		local _, relativeTo = FindPowerBar():GetPoint(1)
+		fw.truthy(relativeTo == FindStaggerBar(), "power skips the hidden health bar")
+
+		db.ShowStagger = false
+		context.Addon:Reload()
+
+		_, relativeTo = FindPowerBar():GetPoint(1)
+		fw.truthy(relativeTo == FindContainer(), "power takes the top once nothing is above it")
+
+		db.BarOrder = { "Health", "Power", "Stagger", "ClassPower" }
+		db.ShowHealth = true
+		db.ShowStagger = true
+		context.Addon:Reload()
+	end)
+end)

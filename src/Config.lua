@@ -6,6 +6,16 @@ local mini = addon.Framework
 local SWATCH_HEIGHT = 10
 local SWATCH_WIDTH = 72
 
+-- Every bar the display can stack, top to bottom in the order it has always drawn them.
+local BAR_KEYS = { "Health", "Power", "Stagger", "ClassPower" }
+
+local BAR_LABELS = {
+	Health = "Health",
+	Power = "Power",
+	Stagger = "Stagger",
+	ClassPower = "Class power",
+}
+
 ---@type Db
 local db
 ---@class Db
@@ -27,6 +37,7 @@ local dbDefaults = {
 
 	ShowHealth = true,
 	ShowPower = true,
+	BarOrder = BAR_KEYS,
 	UseClassColorHealth = false,
 
 	ShowText = true,
@@ -108,6 +119,79 @@ local M = {}
 
 addon.Config = M
 
+---Drops unknown and repeated keys, then appends any missing ones in their default order.
+---@param order any
+---@return string[]
+function M:NormalizeBarOrder(order)
+	local result = {}
+	local seen = {}
+	local known = {}
+
+	for _, key in ipairs(BAR_KEYS) do
+		known[key] = true
+	end
+
+	if type(order) == "table" then
+		for _, key in ipairs(order) do
+			if known[key] and not seen[key] then
+				seen[key] = true
+				result[#result + 1] = key
+			end
+		end
+	end
+
+	for _, key in ipairs(BAR_KEYS) do
+		if not seen[key] then
+			result[#result + 1] = key
+		end
+	end
+
+	return result
+end
+
+---The bars this character can ever show, so the order list skips stagger on a non-monk.
+---@return table<string, boolean>
+local function AvailableBars()
+	return {
+		Health = true,
+		Power = true,
+		Stagger = addon:HasStagger(),
+		ClassPower = #addon.ClassPower:VisibilityEntries() > 0,
+	}
+end
+
+---Steps over bars this character never shows, so every press changes what is on screen.
+---@param order string[] rewritten in place
+---@param key string
+---@param direction number -1 for up, 1 for down
+---@param available table<string, boolean>
+function M:MoveBar(order, key, direction, available)
+	local from
+
+	for i, k in ipairs(order) do
+		if k == key then
+			from = i
+			break
+		end
+	end
+
+	if not from then
+		return
+	end
+
+	local to = from + direction
+
+	while order[to] and not available[order[to]] do
+		to = to + direction
+	end
+
+	if not order[to] then
+		return
+	end
+
+	order[from], order[to] = order[to], order[from]
+end
+
 local function GetTexturesList()
 	if not LSM then
 		return { "Blizzard" }
@@ -144,6 +228,13 @@ end
 function M:Init()
 	-- A styled button clashes with the stock Blizzard art around it in the settings screen.
 	mini:SetCustomStyling(true, { Button = false })
+
+	-- The defaults merge fills a short list by index, which can repeat one bar and lose another.
+	local saved = _G[addonName .. "DB"]
+
+	if type(saved) == "table" and saved.BarOrder ~= nil then
+		saved.BarOrder = M:NormalizeBarOrder(saved.BarOrder)
+	end
 
 	db = mini:GetSavedVars(dbDefaults)
 
@@ -620,7 +711,7 @@ function M:Init()
 		local staggerHeader = mini:PanelHeader({
 			Parent = staggerPanel,
 			Title = "Stagger",
-			Description = "Shows a Brewmaster's staggered damage as its own bar under the power bar.",
+			Description = "Shows a Brewmaster's staggered damage as its own bar.",
 			Gap = 6,
 			Divider = "Settings",
 		})
@@ -718,7 +809,7 @@ function M:Init()
 	local cpHeader = mini:PanelHeader({
 		Parent = classPowerPanel,
 		Title = "Class Power",
-		Description = "Shows combo points, holy power, runes and other class resources under the power bar.",
+		Description = "Shows combo points, holy power, runes and other class resources.",
 		Gap = 6,
 		Divider = "Settings",
 	})
@@ -726,7 +817,7 @@ function M:Init()
 	local cpEnabledChk = mini:Checkbox({
 		Parent = classPowerPanel,
 		LabelText = "Show class power",
-		Tooltip = "Shows combo points, holy power, runes and other class resources under the power bar.",
+		Tooltip = "Shows combo points, holy power, runes and other class resources.",
 		GetValue = function()
 			return db.ClassPower.Enabled
 		end,
@@ -913,6 +1004,88 @@ function M:Init()
 			tickerSwatch:MiniRefresh()
 		end)
 	end
+
+	local barOrderPanel = CreateFrame("Frame")
+	barOrderPanel.name = "Bar Order"
+	mini:AddSubCategory(category, barOrderPanel)
+	panels[#panels + 1] = barOrderPanel
+
+	local barOrderHeader = mini:PanelHeader({
+		Parent = barOrderPanel,
+		Title = "Bar Order",
+		Description = "Choose the order the bars stack in, from the top down.",
+		Gap = 6,
+		Divider = "Order",
+	})
+
+	local availableBars = AvailableBars()
+	local barOrderRows = {}
+
+	local function AvailableOrder()
+		local keys = {}
+
+		for _, key in ipairs(db.BarOrder) do
+			if availableBars[key] then
+				keys[#keys + 1] = key
+			end
+		end
+
+		return keys
+	end
+
+	local function RefreshBarOrder()
+		local keys = AvailableOrder()
+
+		for i, row in ipairs(barOrderRows) do
+			row.Key = keys[i]
+			row.Label:SetText(BAR_LABELS[keys[i]])
+			row.Up:SetEnabled(i > 1)
+			row.Down:SetEnabled(i < #keys)
+		end
+	end
+
+	local function MoveRow(row, direction)
+		M:MoveBar(db.BarOrder, row.Key, direction, availableBars)
+		RefreshBarOrder()
+		addon:Reload()
+	end
+
+	local barOrderAnchor = barOrderHeader.Anchor
+
+	for i = 1, #AvailableOrder() do
+		local row = {}
+
+		row.Up = mini:Button({
+			Parent = barOrderPanel,
+			Text = "Up",
+			Width = 60,
+			OnClick = function()
+				MoveRow(row, -1)
+			end,
+		})
+
+		row.Down = mini:Button({
+			Parent = barOrderPanel,
+			Text = "Down",
+			Width = 60,
+			OnClick = function()
+				MoveRow(row, 1)
+			end,
+		})
+
+		row.Label = barOrderPanel:CreateFontString(nil, "ARTWORK", "GameFontWhite")
+
+		row.Up:SetPoint("TOPLEFT", barOrderAnchor, "BOTTOMLEFT", 0, -verticalSpacing)
+		row.Down:SetPoint("LEFT", row.Up, "RIGHT", 4, 0)
+		row.Label:SetPoint("LEFT", row.Down, "RIGHT", horizontalSpacing, 0)
+
+		barOrderRows[i] = row
+		barOrderAnchor = row.Up
+	end
+
+	barOrderPanel.MiniRefresh = RefreshBarOrder
+	barOrderPanel:HookScript("OnShow", RefreshBarOrder)
+	RefreshBarOrder()
 
 	-- Misc subcategory
 	local miscPanel = CreateFrame("Frame")

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Added a Bar Order settings page to choose the order the health, power, stagger, and class power bars stack in.
+
 ## 2.10.2
 
 Updated for patch 12.1.7.

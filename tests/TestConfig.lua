@@ -21,7 +21,11 @@ local function Spy(framework, name, order)
 	framework[name] = function(self, options)
 		calls[#calls + 1] = options
 		order[#order + 1] = { Kind = name, Options = options }
-		return original(self, options)
+
+		local result = original(self, options)
+		order[#order].Result = result
+
+		return result
 	end
 
 	return calls
@@ -29,8 +33,9 @@ end
 
 ---Loads the addon, spies on the GUI calls Config.lua and PanelHeader make, then logs in so
 ---Config:Init runs with the spies already in place.
-local function BuildContext()
-	local context = harness.Load("MiniResourceDisplay")
+---@param loadOptions table? passed through to the harness, for picking a class
+local function BuildContext(loadOptions)
+	local context = harness.Load("MiniResourceDisplay", loadOptions)
 	local framework = context.Addon.Framework
 	local order = {}
 
@@ -280,5 +285,198 @@ fw.describe("Texture dropdown preview", function()
 			label:find(context.Addon.BlizzardStatusBarTexture, 1, true),
 			"the Blizzard row draws the built-in statusbar texture"
 		)
+	end)
+end)
+
+---Every button the Bar Order panel made with the given text, in row order.
+---@return table[]
+local function BarOrderButtons(spies, text)
+	local header = FindHeader(spies.PanelHeader, "Bar Order")
+	local buttons = {}
+
+	for _, options in ipairs(spies.Button) do
+		if options.Parent == header.Parent and options.Text == text then
+			buttons[#buttons + 1] = options
+		end
+	end
+
+	return buttons
+end
+
+---One Bar Order row: its Up and Down buttons and the text of its label.
+---@return table? up, table? down, string? label
+local function BarOrderRow(spies, index)
+	local panel = FindHeader(spies.PanelHeader, "Bar Order").Parent
+	local up, down = {}, {}
+
+	for _, entry in ipairs(spies.Order) do
+		if entry.Kind == "Button" and entry.Options.Parent == panel then
+			if entry.Options.Text == "Up" then
+				up[#up + 1] = entry.Result
+			else
+				down[#down + 1] = entry.Result
+			end
+		end
+	end
+
+	for _, region in ipairs({ panel:GetRegions() }) do
+		local _, relativeTo = region:GetPoint(1)
+
+		if region:GetObjectType() == "FontString" and relativeTo == down[index] then
+			return up[index], down[index], region:GetText()
+		end
+	end
+end
+
+fw.describe("Bar order", function()
+	fw.it("defaults to the order the bars have always stacked in", function()
+		_G.MiniResourceDisplayDB = nil
+
+		BuildContext()
+
+		local order = _G.MiniResourceDisplayDB.BarOrder
+
+		fw.eq(#order, 4, "every bar listed")
+		fw.eq(order[1], "Health", "first")
+		fw.eq(order[2], "Power", "second")
+		fw.eq(order[3], "Stagger", "third")
+		fw.eq(order[4], "ClassPower", "fourth")
+	end)
+
+	fw.it("drops unknown and repeated keys and appends missing ones in default order", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Removed", "ClassPower", "Health", "ClassPower" } }
+
+		BuildContext()
+
+		local order = _G.MiniResourceDisplayDB.BarOrder
+
+		fw.eq(#order, 4, "every known bar once")
+		fw.eq(order[1], "ClassPower", "saved first")
+		fw.eq(order[2], "Health", "saved second")
+		fw.eq(order[3], "Power", "missing bar appended first")
+		fw.eq(order[4], "Stagger", "missing bar appended second")
+	end)
+
+	fw.it("keeps a short saved order free of repeats", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Stagger" } }
+
+		BuildContext()
+
+		local order = _G.MiniResourceDisplayDB.BarOrder
+
+		fw.eq(#order, 4, "every bar listed")
+		fw.eq(order[1], "Stagger", "saved first")
+		fw.eq(order[2], "Health", "missing bar appended first")
+		fw.eq(order[3], "Power", "missing bar appended second")
+		fw.eq(order[4], "ClassPower", "missing bar appended third")
+	end)
+
+	fw.it("lists only the bars this character can show", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+
+		fw.eq(#BarOrderButtons(spies, "Up"), 2, "health and power rows only")
+		fw.eq(#BarOrderButtons(spies, "Down"), 2, "one down button per row")
+	end)
+
+	fw.it("moves a bar up and lays the display out again straight away", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+		local db = _G.MiniResourceDisplayDB
+
+		BarOrderButtons(spies, "Up")[2].OnClick()
+
+		fw.eq(db.BarOrder[1], "Power", "power moved to the top")
+		fw.eq(db.BarOrder[2], "Health", "health moved down")
+
+		local _, relativeTo = FindHealthBar():GetPoint(1)
+
+		fw.truthy(relativeTo ~= _G["MiniResourceDisplayFrame"], "health no longer sits on the top edge")
+		fw.eq(relativeTo:GetObjectType(), "StatusBar", "health hangs under the power bar")
+
+		BarOrderButtons(spies, "Down")[1].OnClick()
+
+		fw.eq(db.BarOrder[1], "Health", "moved back down")
+		fw.eq(db.BarOrder[2], "Power", "power back second")
+	end)
+
+	fw.it("steps over bars this character never shows", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Health", "Stagger", "ClassPower", "Power" } }
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+		local db = _G.MiniResourceDisplayDB
+
+		BarOrderButtons(spies, "Up")[2].OnClick()
+
+		fw.eq(db.BarOrder[1], "Power", "power took health's place in one press")
+		fw.eq(db.BarOrder[2], "Stagger", "hidden bar kept its place")
+		fw.eq(db.BarOrder[3], "ClassPower", "hidden bar kept its place")
+		fw.eq(db.BarOrder[4], "Health", "health took power's place")
+	end)
+
+	fw.it("undoes a move down with a move up", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Health", "Stagger", "ClassPower", "Power" } }
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+		local db = _G.MiniResourceDisplayDB
+
+		BarOrderButtons(spies, "Down")[1].OnClick()
+		BarOrderButtons(spies, "Up")[2].OnClick()
+
+		fw.eq(db.BarOrder[1], "Health", "first restored")
+		fw.eq(db.BarOrder[2], "Stagger", "second restored")
+		fw.eq(db.BarOrder[3], "ClassPower", "third restored")
+		fw.eq(db.BarOrder[4], "Power", "fourth restored")
+	end)
+
+	fw.it("relabels the rows after a move", function()
+		_G.MiniResourceDisplayDB = nil
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+
+		BarOrderButtons(spies, "Up")[2].OnClick()
+
+		local firstUp, firstDown, firstLabel = BarOrderRow(spies, 1)
+		local lastUp, lastDown, lastLabel = BarOrderRow(spies, 2)
+
+		fw.eq(firstLabel, "Power", "first row label")
+		fw.eq(lastLabel, "Health", "second row label")
+		fw.falsy(firstUp:IsEnabled(), "top row cannot move up")
+		fw.truthy(firstDown:IsEnabled(), "top row can move down")
+		fw.truthy(lastUp:IsEnabled(), "bottom row can move up")
+		fw.falsy(lastDown:IsEnabled(), "bottom row cannot move down")
+	end)
+
+	fw.it("relabels the rows after a reset", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Power", "Health" } }
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+
+		fw.eq(select(3, BarOrderRow(spies, 1)), "Power", "saved order shown first")
+
+		FindHeader(spies.PanelHeader, nil).Reset.OnAccept()
+
+		local firstUp, _, firstLabel = BarOrderRow(spies, 1)
+		local _, lastDown, lastLabel = BarOrderRow(spies, 2)
+
+		fw.eq(firstLabel, "Health", "first row label")
+		fw.eq(lastLabel, "Power", "second row label")
+		fw.falsy(firstUp:IsEnabled(), "top row cannot move up")
+		fw.falsy(lastDown:IsEnabled(), "bottom row cannot move down")
+	end)
+
+	fw.it("goes back to the default order on reset", function()
+		_G.MiniResourceDisplayDB = { BarOrder = { "Power", "Health" } }
+
+		local _, spies = BuildContext({ class = "WARRIOR" })
+
+		FindHeader(spies.PanelHeader, nil).Reset.OnAccept()
+
+		local order = _G.MiniResourceDisplayDB.BarOrder
+
+		fw.eq(order[1], "Health", "health first again")
+		fw.eq(order[2], "Power", "power second again")
 	end)
 end)

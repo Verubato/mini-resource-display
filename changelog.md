@@ -1,14 +1,11 @@
 # Changelog
 
-## Unreleased
+## 2.12.0
 
-Added a Background opacity slider to make the dark bar backgrounds see-through. The Texture setting moved to the new Look & Feel settings page.
-
-Added a power cost prediction that shades the mana, energy, or other power your current cast will spend on the power bar. It is on by default and has its own Power Cost settings page.
-
-Added border styles from LibSharedMedia, with size and colour settings on the Look & Feel page. The default stays the thin black outline.
-
-Added a mana bar for druids in cat, bear, and other forms that do not use mana, placed below, above, inside, or offset from the power bar. Turn it on from the new Shapeshift Mana settings page.
+- Added a background opacity setting.
+- Added power cost prediction, which shades the power your current cast will spend.
+- Added border styles from LibSharedMedia, with size and colour settings.
+- Added a separate mana bar for druids while shapeshifted.
 
 ## 2.11.0
 

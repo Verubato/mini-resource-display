@@ -70,6 +70,7 @@ local dbDefaults = {
 	PowerUseTypeColor = true,
 
 	AlwaysShow = false,
+	HideWhenMounted = false,
 	OutOfCombatOpacity = 1,
 	HideTextSuffix = false,
 
@@ -1541,6 +1542,22 @@ function M:Init()
 	})
 
 	hideTextSuffixChk:SetPoint("TOPLEFT", miscDivider, "BOTTOMLEFT", 0, -verticalSpacing)
+
+	local hideWhenMountedChk = mini:Checkbox({
+		Parent = miscPanel,
+		LabelText = "Hide when mounted",
+		Tooltip = "Hides the bars while you are on a mount or a flight path.",
+		GetValue = function()
+			return db.HideWhenMounted
+		end,
+		SetValue = function(value)
+			db.HideWhenMounted = value
+			addon:Reload()
+		end,
+	})
+
+	hideWhenMountedChk:SetPoint("TOP", hideTextSuffixChk, "TOP", 0, 0)
+	hideWhenMountedChk:SetPoint("LEFT", miscPanel, "LEFT", columnStep, 0)
 
 	local outOfCombatOpacityLabel = miscPanel:CreateFontString(nil, "ARTWORK", "GameFontWhite")
 	outOfCombatOpacityLabel:SetPoint("TOPLEFT", hideTextSuffixChk, "BOTTOMLEFT", 0, -verticalSpacing)

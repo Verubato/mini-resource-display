@@ -1994,3 +1994,181 @@ fw.describe("Shapeshift mana", function()
 		fw.eq(db.Y, -140 + legacyHeight / 2, "top edge where the 2.9.0 display had it")
 	end)
 end)
+
+fw.describe("Hide when mounted", function()
+	local mounted, onTaxi
+
+	local function Login(saved)
+		_G.MiniResourceDisplayDB = saved
+
+		local context = harness.Load("MiniResourceDisplay")
+		_G.IsMounted = function()
+			return mounted
+		end
+		_G.UnitOnTaxi = function(unit)
+			return unit == "player" and onTaxi
+		end
+		harness.Login(context)
+
+		return context
+	end
+
+	local function EnterCombat()
+		WowMock.State.InCombat = true
+		WowMock.FireEvent("PLAYER_REGEN_DISABLED")
+	end
+
+	fw.before_each(function()
+		mounted, onTaxi = false, false
+	end)
+
+	fw.it("is off by default, so mounting changes nothing", function()
+		Login(nil)
+		EnterCombat()
+
+		mounted = true
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+
+		fw.eq(_G.MiniResourceDisplayDB.HideWhenMounted, false, "default")
+		fw.truthy(FindContainer().IsShowing, "still showing")
+	end)
+
+	fw.it("hides on mounting and returns on dismounting", function()
+		Login({ HideWhenMounted = true, AlwaysShow = true })
+		local container = FindContainer()
+
+		-- The mock's Play runs no scripts, so the frame is shown the way the client would.
+		container.FadeIn:GetScript("OnPlay")()
+
+		mounted = true
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+
+		fw.falsy(container:IsShown(), "hidden while mounted")
+		fw.falsy(container.IsShowing, "not fading")
+
+		mounted = false
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+
+		fw.truthy(FindContainer().IsShowing, "showing again")
+	end)
+
+	fw.it("hides the pet bar too", function()
+		local realUnitExists = _G.UnitExists
+		Login({ HideWhenMounted = true, AlwaysShow = true, ShowPetBar = true })
+		_G.UnitExists = function()
+			return true
+		end
+		WowMock.FireEvent("UNIT_PET", "player")
+
+		local pet = _G["MiniResourceDisplayPetFrame"]
+		fw.truthy(pet.IsShowing, "showing before mounting")
+
+		mounted = true
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+
+		_G.UnitExists = realUnitExists
+
+		fw.falsy(pet.IsShowing, "pet bar hidden")
+	end)
+
+	fw.it("stays hidden through combat and other updates", function()
+		local context = Login({ HideWhenMounted = true })
+
+		mounted = true
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+		EnterCombat()
+		fw.falsy(FindContainer().IsShowing, "hidden after entering combat")
+
+		for _, event in ipairs({ "UNIT_DISPLAYPOWER", "UNIT_MAXPOWER", "PLAYER_ENTERING_WORLD" }) do
+			WowMock.FireEvent(event, "player")
+			fw.falsy(FindContainer().IsShowing, "hidden after " .. event)
+		end
+
+		context.Addon:Reload()
+		fw.falsy(FindContainer().IsShowing, "hidden after a reload")
+	end)
+
+	fw.it("is hidden from the start when logging in mounted", function()
+		mounted = true
+		Login({ HideWhenMounted = true, AlwaysShow = true })
+
+		fw.falsy(FindContainer().IsShowing, "hidden")
+	end)
+
+	fw.it("applies a toggle at once while mounted", function()
+		mounted = true
+		local context = Login({ AlwaysShow = true })
+
+		_G.MiniResourceDisplayDB.HideWhenMounted = true
+		context.Addon:Reload()
+
+		fw.falsy(FindContainer().IsShowing, "hidden")
+
+		_G.MiniResourceDisplayDB.HideWhenMounted = false
+		context.Addon:Reload()
+
+		fw.truthy(FindContainer().IsShowing, "showing again")
+	end)
+
+	fw.it("does not fade out from full alpha after dismounting out of combat", function()
+		Login({ HideWhenMounted = true })
+		EnterCombat()
+
+		mounted = true
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+		WowMock.State.InCombat = false
+		WowMock.FireEvent("PLAYER_REGEN_ENABLED")
+		mounted = false
+		WowMock.FireEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+
+		fw.falsy(FindContainer().FadeOut:IsPlaying(), "no fade out")
+	end)
+
+	for _, event in ipairs({ "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED" }) do
+		fw.it("catches a flight path that only reports after " .. event, function()
+			Login({ HideWhenMounted = true, AlwaysShow = true })
+			local takingOff = event == "PLAYER_CONTROL_LOST"
+
+			onTaxi = not takingOff
+			WowMock.FireEvent("UNIT_FLAGS", "player")
+			WowMock.FireEvent(event)
+			onTaxi = takingOff
+			WowMock.RunTimers()
+
+			fw.eq(FindContainer().IsShowing, not takingOff, "follows the late answer")
+		end)
+
+		fw.it("updates straight away on " .. event, function()
+			Login({ HideWhenMounted = true, AlwaysShow = true })
+
+			onTaxi = true
+			WowMock.FireEvent(event)
+
+			fw.falsy(FindContainer().IsShowing, "hidden")
+		end)
+	end
+
+	fw.it("follows a flight path on UNIT_FLAGS", function()
+		Login({ HideWhenMounted = true, AlwaysShow = true })
+
+		onTaxi = true
+		WowMock.FireEvent("UNIT_FLAGS", "player")
+
+		fw.falsy(FindContainer().IsShowing, "hidden in flight")
+
+		onTaxi = false
+		WowMock.FireEvent("UNIT_FLAGS", "player")
+
+		fw.truthy(FindContainer().IsShowing, "showing after landing")
+	end)
+
+	fw.it("copes with a client that has neither API", function()
+		local context = Login({ HideWhenMounted = true, AlwaysShow = true })
+
+		_G.IsMounted = nil
+		_G.UnitOnTaxi = nil
+		context.Addon:Reload()
+
+		fw.truthy(FindContainer().IsShowing, "showing")
+	end)
+end)

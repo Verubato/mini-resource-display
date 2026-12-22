@@ -380,6 +380,11 @@ local function ReadCastCost(spellID, powerType)
 	return nil
 end
 
+-- IsMounted leaves out druid travel and flight forms, and flight paths need their own check.
+local function IsRiding()
+	return (IsMounted and IsMounted()) or (UnitOnTaxi and UnitOnTaxi("player")) or false
+end
+
 -- A live client raises on an event name it doesn't know, so a name this addon added for a
 -- flavour that might not have it goes through here instead of a bare RegisterEvent.
 local function RegisterEventGuarded(frame, event)
@@ -1508,10 +1513,12 @@ local function CreateBarGroup(unit, containerName, hasPower, getPositionDb)
 			end
 		end
 
-		if self.rowsEmpty then
+		if self.rowsEmpty or (db.HideWhenMounted and IsRiding()) then
 			self.container:SetAlpha(0)
 			self.container:Hide()
 			self.container.IsShowing = false
+			-- FadeTo compares against this, so a stale value would replay the fade out on a hidden frame.
+			self.container.TargetAlpha = 0
 			return
 		end
 
@@ -1743,6 +1750,11 @@ local function Load()
 	addon:Reload()
 end
 
+local function UpdateAllVisibility()
+	playerGroup:UpdateVisibility()
+	petGroup:UpdateVisibility()
+end
+
 local function OnEvent(_, event, arg1, arg2, arg3)
 	if event == "PLAYER_ENTERING_WORLD" then
 		-- A zone change can put an arbitrary gap between the last observed tick and the next,
@@ -1777,9 +1789,23 @@ local function OnEvent(_, event, arg1, arg2, arg3)
 		return
 	end
 
-	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
-		playerGroup:UpdateVisibility()
-		petGroup:UpdateVisibility()
+	if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED"
+	or event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
+		UpdateAllVisibility()
+		return
+	end
+
+	if event == "PLAYER_CONTROL_LOST" or event == "PLAYER_CONTROL_GAINED" then
+		UpdateAllVisibility()
+		-- UnitOnTaxi can still hold its old answer when these fire.
+		C_Timer.After(0.5, UpdateAllVisibility)
+		return
+	end
+
+	if event == "UNIT_FLAGS" then
+		if arg1 == "player" then
+			UpdateAllVisibility()
+		end
 		return
 	end
 
@@ -1902,6 +1928,9 @@ local function OnAddonLoaded()
 			eventsFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 			eventsFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 			eventsFrame:RegisterEvent("UNIT_PET")
+			eventsFrame:RegisterEvent("PLAYER_CONTROL_LOST")
+			eventsFrame:RegisterEvent("PLAYER_CONTROL_GAINED")
+			RegisterEventGuarded(eventsFrame, "PLAYER_MOUNT_DISPLAY_CHANGED")
 
 			if eventsFrame.RegisterUnitEvent then
 				eventsFrame:RegisterUnitEvent("UNIT_HEALTH", "player", "pet")
@@ -1912,6 +1941,7 @@ local function OnAddonLoaded()
 				eventsFrame:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", "player", "pet")
 				eventsFrame:RegisterUnitEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "player", "pet")
 				eventsFrame:RegisterUnitEvent("UNIT_HEAL_PREDICTION", "player", "pet")
+				eventsFrame:RegisterUnitEvent("UNIT_FLAGS", "player")
 			else
 				eventsFrame:RegisterEvent("UNIT_HEALTH")
 				eventsFrame:RegisterEvent("UNIT_POWER_UPDATE")
@@ -1921,6 +1951,7 @@ local function OnAddonLoaded()
 				eventsFrame:RegisterEvent("UNIT_ABSORB_AMOUNT_CHANGED")
 				eventsFrame:RegisterEvent("UNIT_HEAL_ABSORB_AMOUNT_CHANGED")
 				eventsFrame:RegisterEvent("UNIT_HEAL_PREDICTION")
+				eventsFrame:RegisterEvent("UNIT_FLAGS")
 			end
 
 			RegisterEventGuarded(eventsFrame, "PLAYER_SPECIALIZATION_CHANGED")

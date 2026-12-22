@@ -694,6 +694,39 @@ fw.describe("Config panel: Power Cost tab", function()
 	end)
 end)
 
+fw.describe("Config panel: Hide when mounted", function()
+	fw.it("saves the setting from the Misc tab and applies it at once", function()
+		_G.MiniResourceDisplayDB = { AlwaysShow = true }
+
+		local _, spies = BuildContext()
+		local options
+
+		for _, checkbox in ipairs(spies.Checkbox) do
+			if checkbox.LabelText == "Hide when mounted" then
+				options = checkbox
+			end
+		end
+
+		fw.not_nil(options, "checkbox")
+		fw.eq(options.Parent.name, "Misc", "tab")
+		fw.eq(options.GetValue(), false, "off by default")
+
+		local container = _G["MiniResourceDisplayFrame"]
+		local realIsMounted = _G.IsMounted
+		_G.IsMounted = function()
+			return true
+		end
+
+		fw.truthy(container.IsShowing, "showing before the toggle")
+
+		options.SetValue(true)
+		_G.IsMounted = realIsMounted
+
+		fw.eq(_G.MiniResourceDisplayDB.HideWhenMounted, true, "saved")
+		fw.falsy(container.IsShowing, "hidden at once")
+	end)
+end)
+
 fw.describe("Config panel: Shapeshift Mana tab", function()
 	local function Find(calls, label)
 		for _, options in ipairs(calls) do

@@ -18,7 +18,7 @@ A simple personal-resource-style display: a movable health bar and power (mana/e
 ## Features and behaviour
 
 - Player bars: a health bar with a power bar below it, in a shared container. Either bar can be hidden. The stacking order of health, power, stagger and class power can be changed on the Bar Order subpanel; hidden bars leave no gap. Bar fill animates smoothly on clients that support status bar interpolation.
-- Visibility: by default the display only shows in combat, fading in when combat starts and out when it ends (1 second each way). "Always show" keeps it visible; out of combat it then uses the "Out of combat opacity" value.
+- Visibility: by default the display only shows in combat, fading in when combat starts and out when it ends (1 second each way). "Always show" keeps it visible; out of combat it then uses the "Out of combat opacity" value. "Hide when mounted" hides it while on a mount or a flight path, even with "Always show" on.
 - Moving: drag the bars with the left mouse button; position is saved. The "Locked" checkbox locks all bars (a locked frame also ignores the mouse). The player display's top edge defaults to 123 pixels below screen centre; the pet bar's to 155.5 pixels below. Positions are kept by the top edge, so when a row appears or disappears (class power pips in cat form, the stagger bar) the display grows or shrinks downward and the top stays put. Positions saved by 2.9.0 or earlier are converted to the top edge once on the first load, without moving the bars.
 - Text: current/max values on each bar, abbreviated for large numbers (e.g. "1.2K"). "Percentages" switches to percent. "Hide text suffix" drops the "%" and abbreviation suffixes and shows raw numbers.
 - Health colour: green by default, or your class colour with "Class color health".
@@ -146,6 +146,7 @@ Up and Down buttons for each bar this character can show (stagger only for monks
 
 | Option | Default | Range / notes |
 |---|---|---|
+| Hide when mounted | Off | Hides the player and pet bars while on a mount or a flight path. Druid travel and flight forms do not count |
 | Hide text suffix | Off | Hides "%" and abbreviation suffixes such as "K" |
 | Out of combat opacity | 1 | 0-1, step 0.05; only applies while "Always show" is on |
 
@@ -177,6 +178,7 @@ These exist in MiniResourceDisplayDB but have no options widget:
 ## Troubleshooting by symptom
 
 - Bars are not showing: by default they only show in combat. Turn on "Always show" to see them all the time. The display also only appears after entering the world.
+- Bars disappear on a mount or flight path: "Hide when mounted" on the Misc panel is on.
 - Bars are invisible out of combat even with Always show: check "Out of combat opacity" on the Misc panel; 0 makes them fully transparent.
 - I cannot move the bars: untick "Locked" on the main panel, then drag with the left mouse button.
 - Bars are stuck in the wrong place / off screen: use "Reset to defaults" or `/mrd reset`; positions are part of the settings. Bars are clamped to the screen while dragging.

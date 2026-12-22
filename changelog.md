@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.13.0
 
-Added a Hide when mounted option on the Misc settings page that hides the bars while you are on a mount or a flight path. It is off by default.
+Added a "Hide when mounted" option on the Misc settings page, which hides the bars while on a mount or flight path. Off by default.
 
 ## 2.12.0
 
